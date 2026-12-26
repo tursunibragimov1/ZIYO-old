@@ -69,29 +69,8 @@ async def _charge(db: AsyncSession, user: User, svc: Service, task: Task, input_
 
 
 async def _generate_text(prompt: str, system: str = ""):
-    """Try providers in priority order; quota -> next provider; all quota -> QuotaExceeded."""
-    from app.services.ai.registry import get_all_providers
-    providers = get_all_providers()
-    last_err: Exception | None = None
-    tried_real = False
-    for name in settings.AI_PROVIDER_PRIORITY:
-        p = providers.get(name)
-        if p is None or not p.is_configured():
-            continue
-        tried_real = True
-        try:
-            return await p.generate_text(prompt, system=system)
-        except QuotaExceeded as e:
-            last_err = e
-            continue
-        except Exception as e:  # connection error etc -> try next
-            last_err = e
-            continue
-    if last_err is not None and tried_real:
-        raise QuotaExceeded(str(last_err))
-    if settings.AI_ALLOW_DEMO:
-        return await providers["demo"].generate_text(prompt, system=system)
-    raise RuntimeError("AI provayder sozlanmagan (.env ga bepul kalit qo'shing)")
+    from app.services.ai.generation import generate_text
+    return await generate_text(prompt, system=system)
 
 
 def _doc_out(doc: Document) -> DocumentOut:
@@ -198,7 +177,7 @@ async def generate_presentation(payload: PresentationGenerateRequest, db: AsyncS
         ext = payload.format
         dest = dest_dir / f"{doc_id}.{ext}"
         if ext == "pptx":
-            info = doc_service.build_pptx(payload.topic, slides, ai, dest)
+            info = doc_service.build_pptx(payload.topic, slides, ai, dest, template=payload.template or "default")
         else:
             # PDF: reuse text builder with slide text
             joined = "\n\n".join(f"{s['title']}\n" + "\n".join(f"- {b}" for b in s["bullets"]) for s in slides)
@@ -228,7 +207,23 @@ async def list_documents(db: AsyncSession = Depends(get_db), user: User = Depend
 
 
 @router.get("/documents/{doc_id}/download")
-async def download_document(doc_id: UUID, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def download_document(
+    doc_id: UUID,
+    token: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    creds=Depends(__import__("app.api.deps", fromlist=["bearer"]).bearer),
+):
+    from app.core.security import verify_token
+    raw_token = creds.credentials if creds else token
+    if not raw_token:
+        raise HTTPException(status_code=401, detail="Avtorizatsiya talab qilinadi")
+    data = verify_token(raw_token, "access")
+    if data is None:
+        raise HTTPException(status_code=401, detail="Token yaroqsiz")
+    user = (await db.execute(select(User).where(User.id == UUID(data.sub)))).scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="Foydalanuvchi topilmadi")
+
     doc = (await db.execute(select(Document).where(Document.id == doc_id, Document.user_id == user.id))).scalar_one_or_none()
     if doc is None or not doc.file_path:
         raise HTTPException(status_code=404, detail="Hujjat yoki fayl topilmadi")
@@ -354,12 +349,13 @@ async def upload_material(subject_id: UUID, file: UploadFile = File(...), db: As
         raise HTTPException(status_code=404, detail="Fan topilmadi")
     dest, ext = await file_service.save_upload(file, user.id)
     try:
-        pages = ocr_service.extract_text_pages(dest, ext)
+        pages = await ocr_service.extract_text_pages_smart(dest, ext)
     except RuntimeError as e:
         dest.unlink(missing_ok=True)
         raise HTTPException(status_code=422, detail=str(e))
     mat = Material(
-        subject_id=subject_id, title=file.filename or dest.name,
+        subject_id=subject_id, user_id=user.id, title=file.filename or dest.name,
+        filename=file.filename or dest.name, storage_path=str(dest),
         file_path=str(dest), file_type=ext.lstrip("."),
         page_count=len(pages), char_count=sum(len(t) for _, t in pages),
     )
@@ -442,7 +438,7 @@ async def process_exam(file: UploadFile = File(...), title: str = "Yangi imtihon
         raise HTTPException(status_code=402, detail=f"Kredit yetarli emas. Kerak: {cost}")
     dest, ext = await file_service.save_upload(file, user.id)
     try:
-        pages = ocr_service.extract_text_pages(dest, ext)
+        pages = await ocr_service.extract_text_pages_smart(dest, ext)
     except RuntimeError as e:
         dest.unlink(missing_ok=True)
         raise HTTPException(status_code=422, detail=str(e))
@@ -451,16 +447,11 @@ async def process_exam(file: UploadFile = File(...), title: str = "Yangi imtihon
         raise HTTPException(status_code=422, detail="Fayldan matn ajratib bo'lmadi (skanerlangan PDF bo'lsa OCR kerak)")
 
     questions = heuristic_parse(pages)
-    ai_mode = "heuristic"
     if not questions:
-        # Try real AI structuring only if a real provider is configured.
         try:
-            provider = get_provider()
-            if provider.ai_mode == "real":
-                async def _gen(p):
-                    return await provider.generate_text(p)
-                questions = await ai_parse(pages, None, _gen)
-                ai_mode = "real"
+            async def _gen(p):
+                return await _generate_text(p)
+            questions = await ai_parse(pages, None, _gen)
         except Exception:
             pass
 

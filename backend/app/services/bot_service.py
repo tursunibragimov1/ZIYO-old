@@ -182,6 +182,10 @@ async def get_profile(telegram_id: int) -> dict:
             "tier": "premium" if is_premium_active(user) else "free",
             "premium_until": user.premium_until.isoformat() if user.premium_until else None,
             "mode": user.mode,
+            "faculty": user.faculty or "general",
+            "university": user.university,
+            "xp": user.xp or 0,
+            "streak_days": user.streak_days or 0,
             "referral_code": user.referral_code,
             "is_admin": _is_admin(user),
             "created_at": user.created_at.isoformat() if user.created_at else None,
@@ -513,23 +517,17 @@ async def tutor_ask(telegram_id: int, question: str, subject: str | None = None,
                 raise BotError("Suhbat topilmadi.")
 
         db.add(ChatMessage(session_id=session_id, role="user", content=question))
-        level_hint = {
-            "school": "Maktab o'quvchisiga sodda tilda",
-            "student": "Talabaga",
-            "advanced": "Chuqur darajada",
-        }.get(level, "Talabaga")
-        prompt = (
-            f"{level_hint} tushuntir. Mavzu: {subject or 'umumiy'}.\n"
-            f"Savol: {question}\n"
-            "Bosqichma-bosqich, misollar bilan, sodda o'zbek tilida javob ber. "
-            "Kerak bo'lsa oxirida 2-3 ta mashq taklif qil."
-        )
+        from app.services import faculty_ai, studio_service
+        fac = user.faculty or "general"
+        mode_key = "anatomy" if (fac == "medical" and user.mode == "pro") else ("irac" if fac == "law" else "step")
+        sys_prompt, prompt = faculty_ai.build_tutor_prompt(question=question, faculty=fac, mode=mode_key, subject=subject)
         try:
-            ai = await generate_text(prompt, system="Siz sabrli va tushunarli AI ustozsiz.")
+            ai = await generate_text(prompt, system=sys_prompt)
         except QuotaExceeded as e:
             await db.rollback()
             raise BotError(f"Barcha bepul AI kvotalari tugadi. Keyinroq urinib ko'ring. ({e})")
         db.add(ChatMessage(session_id=session_id, role="assistant", content=ai.text, sources=[]))
+        await studio_service.record_study_activity(db, user, xp_gain=12)
         await referral_service.grant_first_use_rewards(db, user)
         await db.commit()
         return {
@@ -628,7 +626,7 @@ async def upload_material(telegram_id: int, subject_id: UUID, filename: str,
         dest = dest_dir / f"{__import__('os').urandom(6).hex()}_{file_service.safe_filename(filename)}"
         dest.write_bytes(content)
         try:
-            pages = ocr_service.extract_text_pages(dest, ext)
+            pages = await ocr_service.extract_text_pages_smart(dest, ext)
         except RuntimeError as e:
             dest.unlink(missing_ok=True)
             raise BotError(str(e))
@@ -637,7 +635,8 @@ async def upload_material(telegram_id: int, subject_id: UUID, filename: str,
             raise BotError("Fayldan matn ajratib bo'lmadi (skanerlangan PDF bo'lsa OCR kerak).")
 
         mat = Material(
-            subject_id=subject_id, title=filename,
+            subject_id=subject_id, user_id=user.id, title=filename,
+            filename=filename, storage_path=str(dest),
             file_path=str(dest), file_type=ext.lstrip("."),
             page_count=len(pages), char_count=sum(len(t) for _, t in pages),
         )
@@ -826,7 +825,7 @@ async def process_exam_file(telegram_id: int, filename: str, content: bytes,
         dest = dest_dir / f"{__import__('os').urandom(6).hex()}_{file_service.safe_filename(filename)}"
         dest.write_bytes(content)
         try:
-            pages = ocr_service.extract_text_pages(dest, ext)
+            pages = await ocr_service.extract_text_pages_smart(dest, ext)
         except RuntimeError as e:
             dest.unlink(missing_ok=True)
             raise BotError(str(e))
@@ -835,6 +834,14 @@ async def process_exam_file(telegram_id: int, filename: str, content: bytes,
             raise BotError("Fayldan matn ajratib bo'lmadi (skanerlangan PDF bo'lsa OCR kerak).")
 
         questions = heuristic_parse(pages)
+        if not questions:
+            try:
+                from app.services.exam_parser import ai_parse
+                async def _gen(p):
+                    return await generate_text(p)
+                questions = await ai_parse(pages, None, _gen)
+            except Exception:
+                pass
         user.credits -= cost
         exam = Exam(
             user_id=user.id, title=title, source_file_path=str(dest),
@@ -991,7 +998,7 @@ async def update_question(telegram_id: int, exam_id: UUID, question_id: UUID,
         }
 
 
-# ---------------------------------------------------------------- admin
+# ---------------------------------------------------------------- admin & ecosystem helpers
 
 async def _require_admin(db: AsyncSession, telegram_id: int) -> User:
     user = (await db.execute(
@@ -1156,3 +1163,98 @@ async def admin_list_audit(telegram_id: int, limit: int = 20) -> list[dict]:
 async def is_admin(telegram_id: int) -> bool:
     user = await get_user_by_telegram(telegram_id)
     return bool(user and _is_admin(user))
+
+
+async def set_faculty(telegram_id: int, faculty: str) -> str:
+    if faculty not in ("medical", "law", "general", "teacher"):
+        raise BotError("Noto'g'ri yo'nalish.")
+    async with async_session_maker() as db:
+        user = (await db.execute(
+            select(User).where(User.telegram_id == str(telegram_id))
+        )).scalar_one_or_none()
+        if user is None:
+            raise BotError("Foydalanuvchi topilmadi. /start bosing.")
+        user.faculty = faculty
+        await db.commit()
+        return faculty
+
+
+async def analyze_photo_message(telegram_id: int, image_bytes: bytes, caption: str) -> dict:
+    from app.services import faculty_ai, studio_service
+    async with async_session_maker() as db:
+        user = (await db.execute(
+            select(User).where(User.telegram_id == str(telegram_id))
+        )).scalar_one_or_none()
+        if user is None:
+            raise BotError("Foydalanuvchi topilmadi. /start bosing.")
+        cost = await settings_service.get_setting(db, "tutor_credits")
+        if user.credits < cost:
+            raise BotError(f"Kredit yetarli emas. Kerak: {cost}, sizda: {user.credits}.")
+        user.credits -= cost
+        try:
+            ai = await faculty_ai.analyze_visual_study_image(
+                image_bytes, "image/jpeg", caption or "Rasmdagi mavzuni tushuntir", user.faculty or "general"
+            )
+        except Exception as e:
+            await db.rollback()
+            raise BotError(f"Rasm tahlilida xato: {e}")
+        await studio_service.record_study_activity(db, user, xp_gain=18)
+        await referral_service.grant_first_use_rewards(db, user)
+        await db.commit()
+        return {"answer": ai.text, "ai_mode": ai.ai_mode, "provider": ai.provider}
+
+
+async def admin_set_webapp_url(telegram_id: int, url: str) -> str:
+    clean = url.strip().rstrip("/")
+    if not clean.startswith("https://"):
+        raise BotError("URL https:// bilan boshlanishi kerak.")
+    async with async_session_maker() as db:
+        admin = await _require_admin(db, telegram_id)
+        await settings_service.set_setting(db, "webapp_url", clean)
+        await _audit(db, admin, "webapp.url", "settings", "webapp_url", {"url": clean})
+        await db.commit()
+    return clean
+
+
+async def admin_probe_ai(telegram_id: int) -> list[dict]:
+    from app.services.ai.generation import clear_cooldowns, probe_provider
+    async with async_session_maker() as db:
+        await _require_admin(db, telegram_id)
+    clear_cooldowns()
+    results = []
+    for s in provider_statuses():
+        if not s["is_demo"] and s["configured"]:
+            results.append(await probe_provider(s["provider"]))
+    return results
+
+
+async def admin_broadcast_targets(telegram_id: int) -> list[int]:
+    async with async_session_maker() as db:
+        admin = await _require_admin(db, telegram_id)
+        rows = (await db.execute(
+            select(User.telegram_id).where(User.is_active == True, User.telegram_id.isnot(None))  # noqa: E712
+        )).scalars().all()
+        await _audit(db, admin, "broadcast.prepare", "telegram", "all", {"count": len(rows)})
+        await db.commit()
+        return [int(x) for x in rows if x and str(x).isdigit()]
+
+
+async def create_bot_duel(telegram_id: int, topic: str) -> dict:
+    from app.services import studio_service
+    user = await get_user_by_telegram(telegram_id)
+    if user is None:
+        raise BotError("Foydalanuvchi topilmadi. /start bosing.")
+    return await studio_service.create_duel(user.id, topic=topic, faculty=user.faculty, count=5)
+
+
+async def create_bot_reminder(telegram_id: int, title: str, hours_from_now: int = 24) -> dict:
+    from app.services import studio_service
+    user = await get_user_by_telegram(telegram_id)
+    if user is None:
+        raise BotError("Foydalanuvchi topilmadi. /start bosing.")
+    target_dt = datetime.now(UTC) + timedelta(hours=max(1, hours_from_now))
+    return await studio_service.create_exam_reminder(
+        user_id=user.id, title=title, exam_at=target_dt, faculty=user.faculty, generate_plan=True
+    )
+
+

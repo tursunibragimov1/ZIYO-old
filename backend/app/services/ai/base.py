@@ -1,16 +1,18 @@
-"""AI provider adapter interface.
-
-Every provider implements the same contract so the rest of the system never
-depends on a concrete vendor. ``ai_mode`` is ``"real"`` for real providers and
-``"demo"`` for the local demo provider — demo output is NEVER presented as
-real AI (see DemoProvider).
-"""
+"""AI provider adapter interface with multimodal vision support."""
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
 
 class QuotaExceeded(Exception):
-    """Raised when a free-tier quota is exhausted -> task goes to WAITING."""
+    """Raised when a free-tier quota is exhausted -> fallback or task WAITING."""
+
+
+class ProviderAuthError(Exception):
+    """Raised when an API key is missing, invalid, or forbidden (401/403)."""
+
+
+class ProviderModelError(Exception):
+    """Raised when the requested model does not exist or is deprecated (404/400)."""
 
 
 @dataclass
@@ -19,16 +21,28 @@ class AIResult:
     provider: str
     ai_mode: str  # "real" | "demo"
     model: str = ""
+    latency_ms: int = 0
     usage: dict = field(default_factory=dict)
 
 
 class AIProvider(ABC):
     name: str = "base"
     ai_mode: str = "real"
+    supports_vision: bool = False
 
     @abstractmethod
     async def generate_text(self, prompt: str, system: str = "", **kwargs) -> AIResult:
         ...
+
+    async def analyze_image(
+        self,
+        image_bytes: bytes,
+        mime_type: str,
+        prompt: str,
+        system: str = "",
+        **kwargs,
+    ) -> AIResult:
+        raise NotImplementedError(f"{self.name} rasm tahlilini qo'llab-quvvatlamaydi")
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         """Default: no embeddings (keyword retrieval fallback in RAG)."""

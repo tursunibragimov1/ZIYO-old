@@ -51,17 +51,26 @@ class Settings(BaseSettings):
         ".jpg", ".jpeg", ".png", ".bmp", ".tiff"
     ])
 
-    # AI Providers (API keys optional - free tiers prioritized)
-    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    # AI Providers (API keys optional - free tiers prioritized; comma-separated multi-keys supported)
+    OLLAMA_BASE_URL: Optional[str] = None
     OLLAMA_MODEL: str = "llama3.2"
     GROQ_API_KEY: Optional[str] = None
-    GROQ_MODEL: str = "llama-3.1-8bit-instant"
+    GROQ_MODEL: str = "llama-3.3-70b-versatile"
     GEMINI_API_KEY: Optional[str] = None
-    GEMINI_MODEL: str = "gemini-1.5-flash"
-    HUGGINGFACE_API_KEY: Optional[str] = None
-    HUGGINGFACE_MODEL: str = "meta-llama/Llama-3.1-8B-Instruct"
+    GOOGLE_API_KEY: Optional[str] = None
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    NVIDIA_API_KEY: Optional[str] = None
+    NVAPI_KEY: Optional[str] = None
+    NVIDIA_MODEL: str = "meta/llama-3.3-70b-instruct"
+    OPENAI_API_KEY: Optional[str] = None
+    OPENAI_MODEL: str = "gpt-4o-mini"
     OPENROUTER_API_KEY: Optional[str] = None
     OPENROUTER_MODEL: str = "meta-llama/llama-3.3-70b-instruct:free"
+    HUGGINGFACE_API_KEY: Optional[str] = None
+    HF_TOKEN: Optional[str] = None
+    HUGGINGFACE_MODEL: str = "meta-llama/Llama-3.1-8B-Instruct"
+    DEEPSEEK_API_KEY: Optional[str] = None
+    DEEPSEEK_MODEL: str = "deepseek-chat"
     # Demo provider is used ONLY when no real provider is configured/available.
     # Its output is always labelled ai_mode="demo" — never presented as real AI.
     AI_ALLOW_DEMO: bool = True
@@ -77,7 +86,7 @@ class Settings(BaseSettings):
 
     # AI Provider Priority (free tiers first)
     AI_PROVIDER_PRIORITY: List[str] = Field(default_factory=lambda: [
-        "ollama", "groq", "gemini", "huggingface", "openrouter"
+        "gemini", "groq", "nvidia", "openrouter", "openai", "huggingface", "deepseek", "ollama"
     ])
 
     # OCR
@@ -115,13 +124,16 @@ class Settings(BaseSettings):
     ENABLE_METRICS: bool = True
     LOG_LEVEL: str = "INFO"
 
-    # Telegram Bot
+    # Telegram Bot & Mini App
     TELEGRAM_BOT_TOKEN: Optional[str] = None
     # Bot polling FastAPI bilan bitta jarayonda ishlaydi (lifespan).
     # false bo'lsa bot ishga tushmaydi, veb API baribir ishlaydi.
     ENABLE_TELEGRAM_BOT: bool = True
     TELEGRAM_WEBHOOK_URL: Optional[str] = None
     TELEGRAM_BOT_USERNAME: Optional[str] = None
+    WEBAPP_URL: Optional[str] = None
+    PUBLIC_URL: Optional[str] = None
+    RENDER_EXTERNAL_URL: Optional[str] = None
     # Bot polling himoyasi: bir vaqtda faqat bitta nusxa (lock fayl)
     BOT_LOCK_FILE: str = "./ziyo_bot.lock"
     # Botni alohida jarayonda ishlatishda (telegram-bot/) ham shu lock ishlatiladi

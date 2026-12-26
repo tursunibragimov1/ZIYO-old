@@ -20,6 +20,8 @@ DEFAULT_SERVICES = [
     ("Imtihon test simulyatori", "exam", ServiceType.EXAM, "PDF/rasmdan OCR savollar, interaktiv test", "exam_credits"),
     ("AI ustoz", "tutor", ServiceType.TUTOR, "Murakkab mavzularni sodda tushuntirish", "tutor_credits"),
     ("Mening fanlarim (RAG chat)", "subject_chat", ServiceType.SUBJECT_CHAT, "Materiallaringiz asosida javob + sahifa", "subject_chat_credits"),
+    ("Flashcard studiya", "flashcards", ServiceType.TUTOR, "Aqlli yodlash kartochkalari va mnemonika", "flashcard_credits"),
+    ("Vizual bilim xaritasi", "diagram", ServiceType.TUTOR, "Interaktiv sxema va anatomiya/yuridik xarita", "diagram_credits"),
 ]
 
 

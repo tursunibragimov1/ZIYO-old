@@ -1,61 +1,45 @@
-# ZIYO-
-ZIYO+ — Talabalar uchun sun’iy intellekt platformasi. Shior: Bilim. Imkoniyat. Kelajak.
+# ZIYO+ 2.0
+ZIYO+ — Oʻzbekiston talabalari, abituriyentlari va oʻqituvchilari uchun yagona AI taʼlim ekotizimi (Telegram Bot + Telegram Mini App + Admin Cockpit).
+Shior: **Bilim. Imkoniyat. Kelajak.**
 
-## Arxitektura (bitta jarayon)
+## Arxitektura (bitta server — Bot-Hosting / Render)
 
-- **FastAPI** (`backend/app/main.py`, `app`) — veb API + `/health`.
-- **Telegram bot** (`backend/app/services/telegram_bot.py`) — FastAPI `lifespan`
-  ichida parallel polling: `initialize() → start() → start_polling()`.
-  Shutdown: `updater.stop() → app.stop() → app.shutdown()`.
-  Bot `bot_service` ni to'g'ridan-to'g'ri chaqiradi (HTTP kerak emas),
-  bitta DB, bitta foydalanuvchi tizimi.
-- Alohida bot jarayoni ham mumkin: `telegram-bot/bot/main.py` (shu modulga delegatsiya).
+- **FastAPI + Mini App** (`backend/app/main.py`, `backend/app/static/webapp/`) — Veb API (`/api/v1/...`), Telegram Mini App (`/app`), Admin Cockpit (`/admin`) va `/health`.
+- **Telegram Bot** (`backend/app/services/telegram_bot.py`) — FastAPI `lifespan` ichida parallel polling + imtihon eslatmalari (`24h / 3h / 30m`).
+- **Root entrypoint (`main.py`)** — ikkala ishga tushirish usulini qoʻllab-quvvatlaydi:
+  - `python main.py` (Bot-Hosting / Pterodactyl panellari uchun)
+  - `uvicorn main:app --host 0.0.0.0 --port $PORT` yoki `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT` (Render uchun)
+- Alohida bot jarayoni ham mumkin: `telegram-bot/bot/main.py`.
 
-## Render deploy
+## AI Provayderlar & Fallback Zanjiri
 
-- **Root Directory:** repo root (empty) — `render.yaml` blueprint uses this; `backend/` also works (see Start)
-- **Python:** `3.12.8` — `.python-version` (repo root va `backend/`) pinlaydi; Render Environment da ham `PYTHON_VERSION=3.12.8` qo'ying.
-- **Build:** `pip install -r requirements.txt` (root fayl `backend/requirements.txt` ga yo'naltiradi; faqat production paketlar, hammasi `==` pinlangan; test/dev vositalar `backend/requirements-dev.txt` da)
-- **Start:** `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT` (FastAPI ilovasi `backend/app/main.py` dagi `app` o'zgaruvchisi). Muqobil: Root Directory = `backend` bo'lsa `uvicorn app.main:app ...`, repo rootdan `uvicorn main:app ...` (root `main.py` shim) ham ishlaydi.
-- **Env:** `.env.example` dagi o'zgaruvchilarni Render Environment bo'limiga kiriting (`DATABASE_URL`, `SECRET_KEY`, `TELEGRAM_BOT_TOKEN` va h.k.).
-- Wheel/build xatosi chiqsa: **Clear build cache & deploy** qiling.
+Barcha kalitlar ixtiyoriy (vergul bilan bir nechta kalit kiritish ham mumkin). Ustuvorlik zanjiri:
+`gemini → groq → nvidia → openrouter → openai → huggingface → deepseek → ollama`
 
-### Telegram bot ishga tushishi (muhim)
+- **Gemini:** `GEMINI_API_KEY` (yoki `GOOGLE_API_KEY`) — `gemini-2.5-flash` + Vision rasm tahlili
+- **Groq:** `GROQ_API_KEY` — `llama-3.3-70b-versatile` + Llama-4 Vision
+- **NVIDIA NIM:** `NVIDIA_API_KEY` (yoki `NVAPI_KEY`) — `meta/llama-3.3-70b-instruct`
+- **OpenRouter:** `OPENROUTER_API_KEY` — bepul modellar fallback
+- **OpenAI (ChatGPT):** `OPENAI_API_KEY` — `gpt-4o-mini` + Vision
+- **HuggingFace:** `HUGGINGFACE_API_KEY` (yoki `HF_TOKEN`) — `router.huggingface.co`
+- **DeepSeek:** `DEEPSEEK_API_KEY`
 
-Bot alohida start command bilan emas, FastAPI jarayonining o'zida
-`lifespan` orqali boshlanadi. Shuning uchun:
+Biror provayder 429/limit yoki xato bersa, tizim qisqa cooldown ga qoʻyib avtomatik keyingi provayderga oʻtadi. Admin panelda (`🤖 AI Matrix`) barcha provayderlarni jonli testlash (`ms`) va kalitlarni qayta ishga tushirmasdan yangilash mumkin.
 
-1. Render **Environment Variables** ga `TELEGRAM_BOT_TOKEN` kiriting
-   (BotFather tokeni; qiymat logga hech qachon yozilmaydi).
-2. `ENABLE_TELEGRAM_BOT=true` (standart) — bot polling boshlanadi.
-3. Logda `Telegram bot polling boshlandi: @<bot>` yozuvini tekshiring.
-4. `GET /health` javobidagi `telegram_bot: {configured, running}` ni tekshiring.
-5. Botga `/start` yuboring — javob kelishi kerak.
+## Telegram Mini App ni ulash
 
-Token yo'q bo'lsa veb API baribir ishlaydi, logda ogohlantirish chiqadi.
-Bitta token bilan ikkita nusxa polling qilsa Telegram `Conflict` beradi —
-bot lock fayl (`BOT_LOCK_FILE`) bilan himoyalangan.
-
-### Pillow wheel xatosi (Render)
-
-Render'da pillow o'rnatilayotganda build wheel xatoligi chiqyapti. Sabab: eski pillow versiyalari yangi Python uchun wheelga ega emas, Render esa yangi servisda Python 3.13/3.14 ni standart qiladi — pip manbadan build qilishga urinib xato beradi. Yechim: Python `3.12.8` ga pinlandi va `backend/requirements.txt` da `pillow==11.1.0` (Python 3.12 uchun tayyor wheel bor) yozildi. `PIL.Image.open` API o'zgarmagan, kodga tegish shart emas.
+1. Hostingda `WEBAPP_URL=https://sizning-domeningiz` kiriting (yoki botda `/admin` → `🌐 Mini App URL sozlash` tugmasidan kiriting).
+2. Bot avtomatik ravishda pastki chap `🚀 ZIYO+` menyu tugmasi va `/start` inline tugmasini yoqadi.
+3. Admin panelga kirish uchun `ADMIN_TELEGRAM_ID` ga Telegram raqamli ID ingizni kiriting.
 
 ## Mahalliy ishga tushirish
 
 ```bash
 cd backend
-python -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
+python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-cp ../.env.example .env   # TELEGRAM_BOT_TOKEN va SECRET_KEY ni to'ldiring
+cp ../.env.example .env
 uvicorn app.main:app --reload --port 8000
-```
-
-Bot alohida jarayonda (ixtiyoriy):
-
-```bash
-cd telegram-bot
-pip install -r requirements.txt
-python -m bot.main   # yoki repo rootdan: python telegram-bot/bot/main.py
 ```
 
 ## Testlar
@@ -65,6 +49,3 @@ cd backend
 pip install -r requirements-dev.txt
 pytest tests/ -q
 ```
-
-Testlar vaqtinchalik SQLite bazada ishlaydi, bot polling o'chirilgan
-(`ENABLE_TELEGRAM_BOT=false` test muhitida avtomatik).

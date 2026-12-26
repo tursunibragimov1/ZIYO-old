@@ -1,34 +1,130 @@
-"""Admin API: users, services, referral settings, promo codes, campaigns,
-AI provider status, tasks, logs, audit. Every mutation writes AdminAction."""
+"""Admin API: analytics, AI command matrix (probe/keys/priority/prompt lab),
+users, services, settings, promo codes, Telegram broadcasts, logs, audit.
+"""
 from datetime import datetime, UTC, timedelta
+from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select, func
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin
 from app.core.database import get_db
-from app.models.learning import AdminAction, AIProviderStatus, SystemLog
-from app.models.service import Service, Task
-from app.models.user import PromoCode, ReferralCampaign, ReferralReward, User
+from app.models.content import Document
+from app.models.ecosystem import DuelChallenge, ExamReminder, FlashcardDeck, VisualDiagram
+from app.models.learning import AdminAction, AIProviderStatus, Exam, SystemLog
+from app.models.service import Service, Task, TaskStatus
+from app.models.user import PromoCode, ReferralCampaign, ReferralReward, User, UserTier
 from app.schemas.admin import AdminUserUpdate, CampaignCreate, PromoCreate, ServiceUpdate, SettingsUpdate
 from app.schemas.auth import UserOut
 from app.services import settings_service
+from app.services.ai.generation import (
+    clear_cooldowns,
+    generate_text,
+    get_runtime_telemetry,
+    probe_provider,
+)
 from app.services.ai.registry import provider_statuses
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
+
+
+class AIProviderConfigUpdate(BaseModel):
+    keys: Optional[dict[str, str]] = None
+    models: Optional[dict[str, str]] = None
+    priority: Optional[list[str]] = None
+
+
+class AIProviderTestRequest(BaseModel):
+    provider: Optional[str] = None
+
+
+class AIPromptTestRequest(BaseModel):
+    provider: str
+    prompt: str = Field(min_length=1, max_length=2000)
+    system: str = ""
+
+
+class BroadcastRequest(BaseModel):
+    message: str = Field(min_length=2, max_length=3500)
+    faculty: Optional[str] = None  # None = all, or medical/law/general/teacher/premium
+
+
+class WebAppConfigUpdate(BaseModel):
+    webapp_url: str = Field(min_length=8, max_length=500)
 
 
 async def _audit(db: AsyncSession, admin: User, action: str, target_type: str, target_id: str, details: dict | None = None):
     db.add(AdminAction(admin_id=admin.id, action=action, target_type=target_type, target_id=str(target_id), details=details))
 
 
+@router.get("/analytics")
+async def analytics(admin: User = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
+    total_users = (await db.execute(select(func.count()).select_from(User))).scalar_one()
+    active_users = (await db.execute(select(func.count()).select_from(User).where(User.is_active == True))).scalar_one()  # noqa: E712
+    premium_users = (await db.execute(select(func.count()).select_from(User).where(User.tier == UserTier.PREMIUM))).scalar_one()
+    total_tasks = (await db.execute(select(func.count()).select_from(Task))).scalar_one()
+    succeeded_tasks = (await db.execute(select(func.count()).select_from(Task).where(Task.status == TaskStatus.SUCCEEDED))).scalar_one()
+    failed_tasks = (await db.execute(select(func.count()).select_from(Task).where(Task.status == TaskStatus.FAILED))).scalar_one()
+    total_docs = (await db.execute(select(func.count()).select_from(Document))).scalar_one()
+    total_exams = (await db.execute(select(func.count()).select_from(Exam))).scalar_one()
+    total_decks = (await db.execute(select(func.count()).select_from(FlashcardDeck))).scalar_one()
+    total_duels = (await db.execute(select(func.count()).select_from(DuelChallenge))).scalar_one()
+    total_diagrams = (await db.execute(select(func.count()).select_from(VisualDiagram))).scalar_one()
+    total_reminders = (await db.execute(select(func.count()).select_from(ExamReminder))).scalar_one()
+
+    fac_rows = (await db.execute(select(User.faculty, func.count()).group_by(User.faculty))).all()
+    faculty_breakdown = {str(f or "general"): int(c) for f, c in fac_rows}
+
+    top_referrers = (await db.execute(
+        select(User.full_name, User.faculty, User.xp, User.credits, func.count(ReferralReward.id).label("rewards"))
+        .outerjoin(ReferralReward, ReferralReward.referrer_id == User.id)
+        .group_by(User.id)
+        .order_by(func.count(ReferralReward.id).desc(), User.xp.desc())
+        .limit(8)
+    )).all()
+
+    return {
+        "total_users": int(total_users),
+        "active_users": int(active_users),
+        "premium_users": int(premium_users),
+        "total_tasks": int(total_tasks),
+        "succeeded_tasks": int(succeeded_tasks),
+        "failed_tasks": int(failed_tasks),
+        "total_docs": int(total_docs),
+        "total_exams": int(total_exams),
+        "total_decks": int(total_decks),
+        "total_duels": int(total_duels),
+        "total_diagrams": int(total_diagrams),
+        "total_reminders": int(total_reminders),
+        "faculty_breakdown": faculty_breakdown,
+        "top_ambassadors": [
+            {"name": n, "faculty": f, "xp": xp, "credits": cr, "rewards": int(rw)}
+            for n, f, xp, cr, rw in top_referrers
+        ],
+        "webapp_url": settings_service.get_cached_webapp_url(),
+    }
+
+
 @router.get("/users")
-async def list_users(admin: User = Depends(get_current_admin), db: AsyncSession = Depends(get_db),
-                     limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
-    total = (await db.execute(select(func.count()).select_from(User))).scalar_one()
-    rows = (await db.execute(select(User).order_by(User.created_at.desc()).limit(limit).offset(offset))).scalars().all()
+async def list_users(
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+    search: Optional[str] = Query(default=None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    stmt = select(User)
+    count_stmt = select(func.count()).select_from(User)
+    if search:
+        pattern = f"%{search.strip()}%"
+        cond = (User.full_name.ilike(pattern)) | (User.email.ilike(pattern)) | (User.telegram_id.ilike(pattern))
+        stmt = stmt.where(cond)
+        count_stmt = count_stmt.where(cond)
+    total = (await db.execute(count_stmt)).scalar_one()
+    rows = (await db.execute(stmt.order_by(User.created_at.desc()).limit(limit).offset(offset))).scalars().all()
     return {"total": int(total), "items": [UserOut.model_validate(u).model_dump(mode="json") for u in rows]}
 
 
@@ -144,16 +240,145 @@ async def create_campaign(payload: CampaignCreate, admin: User = Depends(get_cur
 @router.get("/ai-providers")
 async def ai_providers(admin: User = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
     statuses = provider_statuses()
-    # persist snapshot
+    telemetry = get_runtime_telemetry()
+    db_rows = {
+        r.provider_name: r
+        for r in (await db.execute(select(AIProviderStatus))).scalars().all()
+    }
+    enriched = []
     for s in statuses:
-        row = (await db.execute(select(AIProviderStatus).where(AIProviderStatus.provider_name == s["provider"]))).scalar_one_or_none()
-        if row is None:
-            db.add(AIProviderStatus(provider_name=s["provider"], is_available=s["configured"], last_checked=datetime.now(UTC)))
-        else:
-            row.is_available = s["configured"]
-            row.last_checked = datetime.now(UTC)
+        name = s["provider"]
+        row = db_rows.get(name)
+        rt = telemetry.get(name, {})
+        enriched.append({
+            **s,
+            "active_model": rt.get("last_model") or (row.active_model if row else None),
+            "latency_ms": rt.get("last_latency_ms") or (row.latency_ms if row else None),
+            "success_count": max(rt.get("success_count", 0), row.success_count if row else 0),
+            "error_count": max(rt.get("error_count", 0), row.error_count if row else 0),
+            "last_error": rt.get("last_error") or (row.error_message if row else None),
+            "cooldown_seconds": rt.get("cooldown_seconds", 0),
+            "last_checked": rt.get("last_checked") or (row.last_checked.isoformat() if row and row.last_checked else None),
+        })
+    return enriched
+
+
+@router.post("/ai-providers/test")
+async def test_ai_providers(payload: AIProviderTestRequest, admin: User = Depends(get_current_admin)):
+    clear_cooldowns()
+    statuses = provider_statuses()
+    targets = [payload.provider] if payload.provider else [
+        s["provider"] for s in statuses if not s["is_demo"] and s["configured"]
+    ]
+    results = []
+    for name in targets:
+        results.append(await probe_provider(name))
+    return {"results": results}
+
+
+@router.post("/ai-providers/config")
+async def update_ai_provider_config(
+    payload: AIProviderConfigUpdate,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    if payload.keys is not None:
+        existing_keys = await settings_service.get_any_setting(db, "ai_keys_override") or {}
+        if not isinstance(existing_keys, dict):
+            existing_keys = {}
+        for k, v in payload.keys.items():
+            if v is not None and str(v).strip():
+                existing_keys[k.lower()] = str(v).strip()
+            elif v == "":
+                existing_keys.pop(k.lower(), None)
+        await settings_service.set_setting(db, "ai_keys_override", existing_keys)
+    if payload.models is not None:
+        existing_models = await settings_service.get_any_setting(db, "ai_models_override") or {}
+        if not isinstance(existing_models, dict):
+            existing_models = {}
+        for k, v in payload.models.items():
+            if v and str(v).strip():
+                existing_models[k.lower()] = str(v).strip()
+            elif v == "":
+                existing_models.pop(k.lower(), None)
+        await settings_service.set_setting(db, "ai_models_override", existing_models)
+    if payload.priority is not None:
+        await settings_service.set_setting(db, "ai_priority_override", payload.priority)
+
+    await db.flush()
+    await settings_service.hydrate_runtime_config(db)
+    clear_cooldowns()
+    await _audit(db, admin, "ai.config", "ai_providers", "runtime", {
+        "updated_keys": list((payload.keys or {}).keys()),
+        "models": payload.models,
+        "priority": payload.priority,
+    })
     await db.commit()
-    return statuses
+    return {"ok": True, "providers": provider_statuses()}
+
+
+@router.post("/ai-providers/prompt-test")
+async def admin_prompt_lab(payload: AIPromptTestRequest, admin: User = Depends(get_current_admin)):
+    res = await generate_text(payload.prompt, system=payload.system, preferred_provider=payload.provider)
+    return {
+        "text": res.text,
+        "provider": res.provider,
+        "model": res.model,
+        "ai_mode": res.ai_mode,
+        "latency_ms": res.latency_ms,
+    }
+
+
+@router.post("/broadcast")
+async def broadcast_message(
+    payload: BroadcastRequest,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.services.telegram_bot import get_running_bot
+
+    bot = get_running_bot()
+    if bot is None:
+        raise HTTPException(status_code=503, detail="Telegram bot hozir ishlamayapti")
+    stmt = select(User).where(User.is_active == True, User.telegram_id.isnot(None))  # noqa: E712
+    if payload.faculty == "premium":
+        stmt = stmt.where(User.tier == UserTier.PREMIUM)
+    elif payload.faculty and payload.faculty != "all":
+        stmt = stmt.where(User.faculty == payload.faculty)
+
+    users = (await db.execute(stmt)).scalars().all()
+    sent, failed = 0, 0
+    for u in users:
+        try:
+            await bot.send_message(chat_id=int(u.telegram_id), text=payload.message)
+            sent += 1
+        except Exception:
+            failed += 1
+    await _audit(db, admin, "broadcast.send", "telegram", payload.faculty or "all", {"sent": sent, "failed": failed})
+    await db.commit()
+    return {"sent": sent, "failed": failed, "total_targets": len(users)}
+
+
+@router.get("/webapp-config")
+async def get_webapp_config(admin: User = Depends(get_current_admin)):
+    return {"webapp_url": settings_service.get_cached_webapp_url()}
+
+
+@router.post("/webapp-config")
+async def set_webapp_config(
+    payload: WebAppConfigUpdate,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    url = payload.webapp_url.strip().rstrip("/")
+    if not url.startswith("https://"):
+        raise HTTPException(status_code=400, detail="Telegram Mini App uchun URL https:// bilan boshlanishi shart")
+    await settings_service.set_setting(db, "webapp_url", url)
+    await _audit(db, admin, "webapp.url", "settings", "webapp_url", {"url": url})
+    await db.commit()
+    from app.services.telegram_bot import sync_menu_button
+    await sync_menu_button()
+    return {"ok": True, "webapp_url": url}
 
 
 @router.get("/tasks")

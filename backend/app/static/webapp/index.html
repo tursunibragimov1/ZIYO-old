@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="uz" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>ZIYO+ — Bilim. Imkoniyat. Kelajak.</title>
+  <meta name="description" content="O'zbekiston talabalari, abituriyentlari va o'qituvchilari uchun AI ta'lim ekotizimi — Telegram Mini App." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='10' fill='%23080d16'/%3E%3Cpath d='M11 12H25L12 24H25' stroke='%2314b8a6' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='26' cy='10' r='2.8' fill='%23f59e0b'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/webapp-assets/styles.css?v=2.0" />
+</head>
+<body>
+  <canvas id="fx-confetti" aria-hidden="true"></canvas>
+
+  <div id="app-shell" class="app-shell">
+    <!-- Top Command Bar -->
+    <header class="topbar" id="topbar">
+      <div class="brand-wrap" id="brand-home-btn" role="button" tabindex="0">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <circle cx="18" cy="18" r="16" stroke="currentColor" stroke-width="1.6" opacity="0.35"/>
+            <path d="M11 12H25L12 24H25" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="26" cy="10" r="2.6" fill="var(--gold)"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">ZIYO<span class="brand-plus">+</span></div>
+          <div class="brand-sub" id="topbar-faculty-label">Akademik Studiya</div>
+        </div>
+      </div>
+
+      <div class="topbar-metrics">
+        <button class="icon-chip" id="sound-toggle" title="Ovoz effektlari" aria-label="Ovoz effektlari">🔊</button>
+        <button class="icon-chip" id="theme-toggle" title="Mavzu (Kun/Tun)" aria-label="Mavzu">◐</button>
+        <div class="metric-pill streak-pill" title="Kunlik streak">
+          <span>🔥</span>
+          <span class="mono" id="hdr-streak">0</span>
+        </div>
+        <div class="metric-pill credit-pill" title="Kreditlar balansi">
+          <span>💎</span>
+          <span class="mono" id="hdr-credits">0</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Auth Gate (only shown in standalone web browser when not logged in) -->
+    <section id="auth-gate" class="auth-gate hidden">
+      <div class="auth-card">
+        <div class="auth-orb-wrap">
+          <canvas id="auth-orb-canvas" width="220" height="220"></canvas>
+        </div>
+        <h1 class="serif-display">Bilim. Imkoniyat. Kelajak.</h1>
+        <p class="muted-text">Tibbiyot, yuridik, DTM va pedagogika yo'nalishlari uchun sun'iy intellekt studiyasi.</p>
+
+        <div class="segmented" id="auth-mode-tabs">
+          <button type="button" class="seg-btn active" data-auth-tab="login">Kirish</button>
+          <button type="button" class="seg-btn" data-auth-tab="register">Ro'yxatdan o'tish</button>
+        </div>
+
+        <form id="auth-form" class="stack-form">
+          <div id="register-only-fields" class="hidden">
+            <label class="field-label" for="auth-fullname">Ism va familiya</label>
+            <input id="auth-fullname" type="text" placeholder="Masalan: Azizbek Karimov" />
+
+            <label class="field-label" for="auth-faculty">Yo'nalish</label>
+            <select id="auth-faculty">
+              <option value="medical">🏥 Tibbiyot universiteti</option>
+              <option value="law">⚖️ Yuridik universitet</option>
+              <option value="general" selected>🎓 Talaba / Abituriyent / DTM</option>
+              <option value="teacher">👨‍🏫 O'qituvchi / Ustoz</option>
+            </select>
+
+            <label class="field-label" for="auth-ref">Referal kod (ixtiyoriy)</label>
+            <input id="auth-ref" type="text" placeholder="Masalan: AB12CD34" />
+          </div>
+
+          <label class="field-label" for="auth-email">Email</label>
+          <input id="auth-email" type="email" required placeholder="talaba@ziyoplus.uz" />
+
+          <label class="field-label" for="auth-password">Parol</label>
+          <input id="auth-password" type="password" required minlength="8" placeholder="Kamida 8 ta belgi" />
+
+          <button type="submit" class="btn-primary full-width" id="auth-submit-btn">Davom etish</button>
+        </form>
+
+        <div class="divider-line"><span>yoki</span></div>
+        <button type="button" id="quick-preview-btn" class="btn-secondary full-width">
+          ⚡ 1 bosishda Sinov Akkaunti (Veb ko'rik)
+        </button>
+      </div>
+    </section>
+
+    <!-- Main App Views -->
+    <main id="main-content" class="main-content hidden">
+      <!-- 1. HOME / ATLAS VIEW -->
+      <section id="view-home" class="view active">
+        <div class="hero-stage">
+          <canvas id="neural-orb" class="hero-canvas" aria-hidden="true"></canvas>
+          <div class="hero-overlay">
+            <div class="hero-eyebrow" id="hero-ai-status">
+              <span class="status-led" id="ai-led"></span>
+              <span id="ai-status-text">AI ulanmoqda...</span>
+            </div>
+            <h1 class="hero-title serif-display" id="hero-greeting">Xush kelibsiz!</h1>
+            <p class="hero-subtitle" id="hero-subtitle">Bugun nimani o'zlashtiramiz?</p>
+
+            <div class="hero-stats-row">
+              <div class="stat-tile">
+                <span class="stat-label">Tajriba (XP)</span>
+                <strong class="mono" id="stat-xp">0 XP</strong>
+              </div>
+              <div class="stat-tile">
+                <span class="stat-label">Eng uzun streak</span>
+                <strong class="mono" id="stat-best-streak">0 kun</strong>
+              </div>
+              <div class="stat-tile">
+                <span class="stat-label">Tarif</span>
+                <strong id="stat-tier">Free</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Faculty Track Switcher -->
+        <div class="section-head">
+          <h2>Yo'nalishingiz</h2>
+          <span class="hint-text">AI va asboblar moslashadi</span>
+        </div>
+        <div class="faculty-rail" id="faculty-rail"></div>
+
+        <!-- Next Exam Live Countdown -->
+        <div id="home-countdown-slot"></div>
+
+        <!-- Contextual Smart Launchpad -->
+        <div class="section-head">
+          <h2>Tezkor Studiya</h2>
+          <button type="button" class="text-link" data-nav="studio">Barchasi →</button>
+        </div>
+        <div class="action-grid" id="home-launchpad"></div>
+
+        <!-- Viral Duel & Community Spark -->
+        <div class="surface-card viral-banner">
+          <div class="viral-copy">
+            <span class="eyebrow-tag">⚔️ BILIM JANGI</span>
+            <h3>Do'stingizni 1v1 test dueliga chaqiring</h3>
+            <p>Savollar tuzing, havola yuboring — g'olib ham, do'stingiz ham bonus kredit oladi.</p>
+          </div>
+          <div class="viral-actions">
+            <button type="button" class="btn-primary" id="btn-open-quick-duel">Duel yaratish</button>
+            <button type="button" class="btn-secondary" id="btn-open-card-studio">Natija kartasi</button>
+          </div>
+        </div>
+
+        <!-- Leaderboard Preview -->
+        <div class="section-head">
+          <h2>Universitet Reytingi</h2>
+          <button type="button" class="text-link" data-nav="plan">To'liq jadval →</button>
+        </div>
+        <div class="surface-card" id="home-leaderboard"></div>
+      </section>
+
+      <!-- 2. AI USTOZ + VISION + INTERACTIVE DIAGRAM -->
+      <section id="view-tutor" class="view">
+        <div class="view-header">
+          <h1 class="serif-display">AI Ustoz & Vizual Lab</h1>
+          <div class="segmented compact" id="tutor-subtabs">
+            <button type="button" class="seg-btn active" data-tutor-tab="chat">💬 Suhbat</button>
+            <button type="button" class="seg-btn" data-tutor-tab="vision">📸 Rasm</button>
+            <button type="button" class="seg-btn" data-tutor-tab="diagram">🗺 Xarita</button>
+          </div>
+        </div>
+
+        <!-- Chat Panel -->
+        <div id="tutor-panel-chat" class="subpanel active">
+          <div class="chip-scroll" id="tutor-mode-chips"></div>
+          <div class="chip-scroll subtle" id="tutor-suggestions"></div>
+
+          <div class="chat-feed" id="chat-feed">
+            <div class="chat-bubble assistant">
+              <div class="bubble-meta">ZIYO+ AI Ustoz</div>
+              <div class="bubble-body">Istalgan murakkab mavzuni yozing — tanlangan yo'nalish va uslub bo'yicha bosqichma-bosqich tushuntiraman.</div>
+            </div>
+          </div>
+
+          <form id="tutor-chat-form" class="chat-composer">
+            <textarea id="tutor-input" rows="2" placeholder="Savol yoki mavzuni yozing... (Masalan: Nefron filtratsiyasi)" required></textarea>
+            <button type="submit" class="btn-primary" id="tutor-send-btn">Yuborish</button>
+          </form>
+        </div>
+
+        <!-- Vision Lab Panel -->
+        <div id="tutor-panel-vision" class="subpanel hidden">
+          <div class="surface-card">
+            <h3>📸 Tibbiy, Yuridik yoki Test Rasm Tahlili</h3>
+            <p class="muted-text">Anatomiya sxemasi, EKG, gistologiya slaydi, shartnoma sahifasi yoki test varaqasini yuklang — AI ko'rib tushuntiradi.</p>
+            <form id="vision-form" class="stack-form">
+              <label class="dropzone" for="vision-file" id="vision-dropzone">
+                <input id="vision-file" type="file" accept="image/*" hidden />
+                <span id="vision-file-label">📷 Rasm tanlang yoki shu yerga tashlang</span>
+              </label>
+              <img id="vision-preview" class="image-preview hidden" alt="Yuklangan rasm" />
+              <label class="field-label" for="vision-prompt">Nima tahlil qilinsin?</label>
+              <input id="vision-prompt" type="text" placeholder="Masalan: Rasmdagi anatomik qismlarni lotincha va o'zbekcha nomlab tushuntir" />
+              <button type="submit" class="btn-primary full-width" id="vision-submit-btn">🔍 Rasmni tahlil qilish</button>
+            </form>
+          </div>
+          <div id="vision-result" class="surface-card hidden"></div>
+        </div>
+
+        <!-- Interactive Diagram Lab -->
+        <div id="tutor-panel-diagram" class="subpanel hidden">
+          <div class="surface-card">
+            <h3>🗺 Interaktiv Bilim Xaritasi</h3>
+            <p class="muted-text">Mavzuni kiriting — bosiladigan tugunli sxema yaratiladi. Har bir tugunni bosib tafsilotini o'qing va guruhga ulashing.</p>
+            <form id="diagram-form" class="inline-form">
+              <input id="diagram-topic" type="text" placeholder="Masalan: Yurak qon aylanishi yoki Jinoyat tarkibi" required />
+              <button type="submit" class="btn-primary" id="diagram-gen-btn">Yaratish</button>
+            </form>
+          </div>
+          <div id="diagram-canvas-card" class="surface-card hidden">
+            <div class="diagram-toolbar">
+              <div>
+                <h3 id="diagram-title"></h3>
+                <p class="muted-text" id="diagram-summary"></p>
+              </div>
+              <button type="button" class="btn-secondary" id="diagram-share-btn">📤 Ulashish</button>
+            </div>
+            <div class="diagram-stage" id="diagram-stage"></div>
+            <div class="diagram-inspector" id="diagram-inspector">
+              <span class="muted-text">Tafsilotini ko'rish uchun istalgan tugunni bosing ↑</span>
+            </div>
+          </div>
+          <div class="section-head"><h3>Saqlangan xaritalar</h3></div>
+          <div id="diagram-history" class="list-stack"></div>
+        </div>
+      </section>
+
+      <!-- 3. STUDIYA (FLASHCARDS, DOCS, EXAM/DUEL, RAG SUBJECTS) -->
+      <section id="view-studio" class="view">
+        <div class="view-header">
+          <h1 class="serif-display">Akademik Studiya</h1>
+          <div class="segmented compact scroll-x" id="studio-subtabs">
+            <button type="button" class="seg-btn active" data-studio-tab="flashcards">🃏 Kartochkalar</button>
+            <button type="button" class="seg-btn" data-studio-tab="docs">📄 Hujjat & Slayd</button>
+            <button type="button" class="seg-btn" data-studio-tab="exam">📝 Test & Duel</button>
+            <button type="button" class="seg-btn" data-studio-tab="subjects">📚 Fanlar (RAG)</button>
+          </div>
+        </div>
+
+        <!-- Flashcards -->
+        <div id="studio-panel-flashcards" class="subpanel active">
+          <div class="surface-card">
+            <h3>🃏 Aqlli Flashcardlar (Active Recall)</h3>
+            <p class="muted-text">AI mavzu bo'yicha eslab qolish sirlari (mnemonika) bilan 3D kartochkalar tuzadi.</p>
+            <form id="fc-gen-form" class="inline-form">
+              <input id="fc-topic" type="text" placeholder="Mavzu (Masalan: XII juft kranial nervlar)" required />
+              <button type="submit" class="btn-primary" id="fc-gen-btn">Tuzish</button>
+            </form>
+          </div>
+
+          <div id="fc-player-card" class="surface-card hidden">
+            <div class="fc-header">
+              <div>
+                <h3 id="fc-deck-title"></h3>
+                <span class="mono muted-text" id="fc-progress-text">1 / 8</span>
+              </div>
+              <div class="fc-header-actions">
+                <button type="button" class="btn-secondary small" id="fc-share-btn">📤 Ulashish</button>
+                <button type="button" class="btn-secondary small" id="fc-close-player">Yopish</button>
+              </div>
+            </div>
+
+            <div class="fc-stage">
+              <div class="fc-card-3d" id="fc-card-3d" role="button" tabindex="0">
+                <div class="fc-face fc-front">
+                  <span class="fc-tag" id="fc-card-ref">SAVOL</span>
+                  <div class="fc-main-text" id="fc-front-text"></div>
+                  <div class="fc-hint-text" id="fc-hint-text"></div>
+                  <span class="fc-tap-note">Javobni ko'rish uchun bosing ↻</span>
+                </div>
+                <div class="fc-face fc-back">
+                  <span class="fc-tag">JAVOB</span>
+                  <div class="fc-main-text" id="fc-back-text"></div>
+                  <div class="fc-mnemonic" id="fc-mnemonic-text"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="fc-controls">
+              <button type="button" class="btn-danger-soft" id="fc-btn-again">↺ Qayta</button>
+              <button type="button" class="btn-success" id="fc-btn-know">✓ Yodladim (+XP)</button>
+            </div>
+          </div>
+
+          <div class="section-head"><h3>To'plamlarim</h3></div>
+          <div id="fc-deck-list" class="list-stack"></div>
+        </div>
+
+        <!-- Docs (Essay + Presentation) -->
+        <div id="studio-panel-docs" class="subpanel hidden">
+          <div class="surface-card">
+            <div class="segmented" id="doc-type-tabs">
+              <button type="button" class="seg-btn active" data-doc-type="essay">📚 Referat / Kurs ishi</button>
+              <button type="button" class="seg-btn" data-doc-type="presentation">📊 Taqdimot (PPTX)</button>
+            </div>
+            <form id="doc-gen-form" class="stack-form">
+              <label class="field-label" for="doc-topic">Mavzu</label>
+              <input id="doc-topic" type="text" placeholder="Masalan: Yurak ishemik kasalligi yoki Mehnat huquqi asoslari" required />
+              <div class="grid-2">
+                <div>
+                  <label class="field-label" for="doc-subject">Fan (ixtiyoriy)</label>
+                  <input id="doc-subject" type="text" placeholder="Masalan: Kardiologiya" />
+                </div>
+                <div id="essay-options-wrap">
+                  <label class="field-label" for="doc-worktype">Ish turi</label>
+                  <select id="doc-worktype">
+                    <option value="referat">Referat (DOCX)</option>
+                    <option value="mustaqil_ish">Mustaqil ish (DOCX)</option>
+                    <option value="kurs_ishi">Kurs ishi (DOCX)</option>
+                    <option value="hisobot">Amaliyot hisoboti (DOCX)</option>
+                  </select>
+                </div>
+                <div id="pres-options-wrap" class="hidden">
+                  <label class="field-label" for="doc-template">Slayd dizayni</label>
+                  <select id="doc-template">
+                    <option value="obsidian">Obsidian Teal (Zamonaviy)</option>
+                    <option value="clinical">Clinical Light (Tibbiyot)</option>
+                    <option value="legal">Legal Amber (Yuridik)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid-2">
+                <div>
+                  <label class="field-label" for="doc-count" id="doc-count-label">Hajmi (bet)</label>
+                  <input id="doc-count" type="number" min="3" max="40" value="10" />
+                </div>
+                <div>
+                  <label class="field-label" for="doc-format">Format</label>
+                  <select id="doc-format">
+                    <option value="docx">DOCX (Word)</option>
+                    <option value="pdf">PDF</option>
+                  </select>
+                </div>
+              </div>
+              <button type="submit" class="btn-primary full-width" id="doc-submit-btn">⚡ Yaratishni boshlash</button>
+            </form>
+            <div id="doc-task-banner" class="task-banner hidden"></div>
+          </div>
+
+          <div class="section-head"><h3>Tayyor hujjatlarim</h3></div>
+          <div id="doc-list" class="list-stack"></div>
+        </div>
+
+        <!-- Exam Simulator & Duels -->
+        <div id="studio-panel-exam" class="subpanel hidden">
+          <div class="surface-card">
+            <h3>⚔️ Tezkor Duel yoki Test Yaratish</h3>
+            <p class="muted-text">Mavzudan 5 ta savollik test yarating va do'stingizni jangga chaqiring, yoki test faylingizni (PDF/rasm) yuklang.</p>
+            <form id="duel-create-form" class="inline-form">
+              <input id="duel-topic" type="text" placeholder="Duel mavzusi (Masalan: Konstitutsiya)" required />
+              <button type="submit" class="btn-primary" id="duel-create-btn">⚔️ Duel</button>
+            </form>
+
+            <div class="divider-line"><span>yoki fayl/rasm yuklang</span></div>
+            <form id="exam-upload-form" class="inline-form">
+              <input id="exam-title" type="text" placeholder="Imtihon nomi" />
+              <label class="btn-secondary file-btn">
+                📎 Fayl / Rasm
+                <input id="exam-file" type="file" accept=".pdf,.docx,.txt,.md,.jpg,.jpeg,.png" hidden />
+              </label>
+              <button type="submit" class="btn-primary" id="exam-upload-btn">Ajratish</button>
+            </form>
+          </div>
+
+          <div id="exam-runner-card" class="surface-card hidden"></div>
+          <div class="section-head"><h3>Mening imtihonlarim</h3></div>
+          <div id="exam-list" class="list-stack"></div>
+        </div>
+
+        <!-- Subjects RAG -->
+        <div id="studio-panel-subjects" class="subpanel hidden">
+          <div class="surface-card">
+            <h3>📚 Mening Fanlarim (Manba + Sahifa bilan AI)</h3>
+            <p class="muted-text">Ma'ruza PDF yoki DOCX yuklang — AI faqat sizning konspektingizdan sahifa raqami bilan javob beradi.</p>
+            <form id="subject-create-form" class="inline-form">
+              <input id="subject-name-input" type="text" placeholder="Fan nomi (Masalan: Fuqarolik huquqi)" required />
+              <button type="submit" class="btn-primary">+ Fan qo'shish</button>
+            </form>
+          </div>
+          <div id="subjects-list" class="list-stack"></div>
+          <div id="subject-workspace" class="surface-card hidden"></div>
+        </div>
+      </section>
+
+      <!-- 4. REJA & VIRAL GROWTH -->
+      <section id="view-plan" class="view">
+        <div class="view-header">
+          <h1 class="serif-display">Imtihon Rejasi & Reyting</h1>
+        </div>
+
+        <div class="surface-card">
+          <h3>⏰ Yangi Imtihon Eslatmasi</h3>
+          <p class="muted-text">Imtihon sanasini kiriting — bot 24 soat, 3 soat va 30 daqiqa oldin eslatadi va 24 soatlik qutqaruv rejasini tuzadi.</p>
+          <form id="reminder-form" class="stack-form">
+            <input id="rem-title" type="text" placeholder="Masalan: Anatomiya kollekviumi" required />
+            <div class="grid-2">
+              <input id="rem-subject" type="text" placeholder="Fan (ixtiyoriy)" />
+              <input id="rem-datetime" type="datetime-local" required />
+            </div>
+            <button type="submit" class="btn-primary full-width" id="rem-submit-btn">🔔 Eslatma + Reja qo'shish</button>
+          </form>
+        </div>
+
+        <div class="section-head"><h3>Yaqinlashayotgan imtihonlar</h3></div>
+        <div id="reminders-list" class="list-stack"></div>
+
+        <div class="surface-card">
+          <h3>🎁 Do'stlarni Taklif Qilish & Promo</h3>
+          <p class="muted-text">Har bir do'stingiz birinchi xizmatdan foydalanganda ikkalangiz ham bonus kredit va Premium kun olasiz!</p>
+          <div class="copy-box">
+            <code id="plan-ref-link">...</code>
+            <button type="button" class="btn-primary small" id="copy-ref-btn">Nusxa</button>
+          </div>
+          <form id="promo-form" class="inline-form mt-12">
+            <input id="promo-code-input" type="text" placeholder="Promo-kodni kiriting" required />
+            <button type="submit" class="btn-secondary">Faollashtirish</button>
+          </form>
+        </div>
+
+        <div class="section-head">
+          <h2>Umumiy Reyting</h2>
+          <select id="lb-faculty-filter" class="compact-select">
+            <option value="">Barcha yo'nalishlar</option>
+            <option value="medical">🏥 Tibbiyot</option>
+            <option value="law">⚖️ Yuridik</option>
+            <option value="general">🎓 Talaba / DTM</option>
+            <option value="teacher">👨‍🏫 O'qituvchi</option>
+          </select>
+        </div>
+        <div id="full-leaderboard" class="surface-card"></div>
+      </section>
+
+      <!-- 5. PROFILE VIEW -->
+      <section id="view-profile" class="view">
+        <div class="view-header">
+          <h1 class="serif-display">Profil & Sozlamalar</h1>
+        </div>
+        <div class="surface-card profile-hero">
+          <div class="avatar-ring" id="profile-avatar">Z</div>
+          <div>
+            <h2 id="profile-name">—</h2>
+            <p class="muted-text" id="profile-meta">—</p>
+          </div>
+          <button type="button" class="btn-primary small" id="profile-share-card-btn">🏆 Natija kartasi</button>
+        </div>
+
+        <div class="surface-card">
+          <h3>Akademik Sozlamalar</h3>
+          <form id="profile-update-form" class="stack-form">
+            <label class="field-label" for="prof-fullname">Ism-familiya</label>
+            <input id="prof-fullname" type="text" required />
+            <label class="field-label" for="prof-university">Universitet / Maktab (ixtiyoriy)</label>
+            <input id="prof-university" type="text" placeholder="Masalan: Toshkent Tibbiyot Akademiyasi / TDYU" />
+            <div class="grid-2">
+              <div>
+                <label class="field-label" for="prof-faculty">Yo'nalish</label>
+                <select id="prof-faculty">
+                  <option value="medical">🏥 Tibbiyot</option>
+                  <option value="law">⚖️ Yuridik</option>
+                  <option value="general">🎓 Talaba / DTM</option>
+                  <option value="teacher">👨‍🏫 O'qituvchi</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="prof-mode">AI Rejimi</label>
+                <select id="prof-mode">
+                  <option value="simple">Oddiy va tushunarli</option>
+                  <option value="pro">Professional / Akademik</option>
+                </select>
+              </div>
+            </div>
+            <button type="submit" class="btn-primary full-width">Saqlash</button>
+          </form>
+        </div>
+
+        <div class="surface-card" id="logout-card">
+          <button type="button" class="btn-secondary full-width" id="logout-btn">Chiqish (Veb sessiya)</button>
+        </div>
+      </section>
+
+      <!-- 6. ADMIN COMMAND COCKPIT (ADMIN ONLY) -->
+      <section id="view-admin" class="view">
+        <div class="view-header">
+          <h1 class="serif-display">Admin Boshqaruv Markazi</h1>
+          <div class="segmented compact scroll-x" id="admin-subtabs">
+            <button type="button" class="seg-btn active" data-admin-tab="ai">🤖 AI Matrix</button>
+            <button type="button" class="seg-btn" data-admin-tab="analytics">📊 Analitika</button>
+            <button type="button" class="seg-btn" data-admin-tab="users">👥 Foydalanuvchilar</button>
+            <button type="button" class="seg-btn" data-admin-tab="broadcast">📣 E'lon & Sozlamalar</button>
+          </div>
+        </div>
+
+        <!-- Admin AI Matrix -->
+        <div id="admin-panel-ai" class="subpanel active">
+          <div class="surface-card">
+            <div class="row-between">
+              <div>
+                <h3>AI Provayderlar & Fallback Holati</h3>
+                <p class="muted-text">Kalitlarni jonli tekshirish, kechikish (ms) va xatolarni ko'rish.</p>
+              </div>
+              <button type="button" class="btn-primary small" id="admin-test-all-ai">⚡ Hammasini testlash</button>
+            </div>
+            <div id="admin-ai-matrix" class="list-stack mt-12"></div>
+          </div>
+
+          <div class="surface-card">
+            <h3>🔑 Runtime API Kalit & Model Qo'shish / Yangilash</h3>
+            <p class="muted-text">Serverni qayta ishga tushirmasdan kalit yoki ustuvorlikni o'zgartiring (bazada saqlanadi).</p>
+            <form id="admin-ai-config-form" class="stack-form">
+              <div class="grid-2">
+                <div>
+                  <label class="field-label" for="adm-ai-provider">Provayder</label>
+                  <select id="adm-ai-provider">
+                    <option value="gemini">Gemini</option>
+                    <option value="groq">Groq</option>
+                    <option value="nvidia">NVIDIA NIM</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="openai">OpenAI (ChatGPT)</option>
+                    <option value="huggingface">HuggingFace</option>
+                    <option value="deepseek">DeepSeek</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label" for="adm-ai-model">Model (ixtiyoriy)</label>
+                  <input id="adm-ai-model" type="text" placeholder="Bo'sh qolsa avtomatik tanlanadi" />
+                </div>
+              </div>
+              <label class="field-label" for="adm-ai-key">Yangi API Kalit (vergul bilan bir nechta mumkin)</label>
+              <input id="adm-ai-key" type="password" placeholder="AIza... / gsk_... / nvapi-..." />
+              <label class="field-label" for="adm-ai-priority">Fallback tartibi (vergul bilan)</label>
+              <input id="adm-ai-priority" type="text" value="gemini,groq,nvidia,openrouter,openai,huggingface,deepseek" />
+              <button type="submit" class="btn-primary full-width">Saqlash va qo'llash</button>
+            </form>
+          </div>
+
+          <div class="surface-card">
+            <h3>🧪 Admin Prompt Laboratoriyasi</h3>
+            <form id="admin-prompt-form" class="stack-form">
+              <div class="grid-2">
+                <select id="adm-prompt-provider">
+                  <option value="gemini">Gemini</option>
+                  <option value="groq">Groq</option>
+                  <option value="nvidia">NVIDIA NIM</option>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="huggingface">HuggingFace</option>
+                </select>
+                <button type="submit" class="btn-secondary">Sinov so'rovi yuborish</button>
+              </div>
+              <textarea id="adm-prompt-text" rows="2" placeholder="Sinov matni... (Masalan: Yurak klapanlarini qisqa tushuntir)"></textarea>
+            </form>
+            <pre id="adm-prompt-output" class="code-out hidden"></pre>
+          </div>
+        </div>
+
+        <!-- Admin Analytics -->
+        <div id="admin-panel-analytics" class="subpanel hidden">
+          <div id="admin-analytics-grid" class="stat-grid-admin"></div>
+          <div class="surface-card">
+            <h3>Yo'nalishlar bo'yicha talabalar</h3>
+            <div id="admin-faculty-bars" class="mt-12"></div>
+          </div>
+          <div class="surface-card">
+            <h3>Top Ambassadorlar (Referal)</h3>
+            <div id="admin-ambassadors" class="list-stack mt-12"></div>
+          </div>
+          <div class="surface-card">
+            <h3>Oxirgi Tizim Loglari</h3>
+            <div id="admin-logs" class="list-stack mt-12"></div>
+          </div>
+        </div>
+
+        <!-- Admin Users -->
+        <div id="admin-panel-users" class="subpanel hidden">
+          <div class="surface-card">
+            <div class="inline-form">
+              <input id="admin-user-search" type="search" placeholder="Ism, email yoki Telegram ID qidirish..." />
+              <button type="button" class="btn-primary" id="admin-user-search-btn">Qidirish</button>
+            </div>
+            <div id="admin-users-list" class="list-stack mt-12"></div>
+          </div>
+        </div>
+
+        <!-- Admin Broadcast & Settings -->
+        <div id="admin-panel-broadcast" class="subpanel hidden">
+          <div class="surface-card">
+            <h3>📣 Telegram Orqali Ommaviy Xabar</h3>
+            <form id="admin-broadcast-form" class="stack-form">
+              <label class="field-label" for="adm-bc-target">Kimga yuborilsin?</label>
+              <select id="adm-bc-target">
+                <option value="">Barcha faol foydalanuvchilar</option>
+                <option value="medical">🏥 Faqat Tibbiyot talabalari</option>
+                <option value="law">⚖️ Faqat Yuridik talabalari</option>
+                <option value="general">🎓 Talaba / DTM</option>
+                <option value="teacher">👨‍🏫 O'qituvchilar</option>
+                <option value="premium">👑 Premium foydalanuvchilar</option>
+              </select>
+              <textarea id="adm-bc-msg" rows="3" placeholder="Xabar matni..." required></textarea>
+              <button type="submit" class="btn-primary full-width">Yuborish</button>
+            </form>
+          </div>
+
+          <div class="surface-card">
+            <h3>🌐 Mini App URL & Bot Menyusi</h3>
+            <form id="admin-webapp-form" class="inline-form">
+              <input id="adm-webapp-url" type="url" placeholder="https://sizning-domeningiz.bot-hosting.net" required />
+              <button type="submit" class="btn-primary">Saqlash</button>
+            </form>
+          </div>
+
+          <div class="surface-card">
+            <h3>🎁 Yangi Promo-kod Yaratish</h3>
+            <form id="admin-promo-form" class="stack-form">
+              <div class="grid-2">
+                <input id="adm-promo-code" type="text" placeholder="KOD (ZIYO2026)" required />
+                <select id="adm-promo-type">
+                  <option value="credits">Kredit</option>
+                  <option value="premium_days">Premium kun</option>
+                </select>
+              </div>
+              <div class="grid-2">
+                <input id="adm-promo-amount" type="number" min="1" value="100" placeholder="Miqdor" />
+                <input id="adm-promo-uses" type="number" min="1" value="50" placeholder="Maks foydalanish" />
+              </div>
+              <button type="submit" class="btn-secondary full-width">Promo yaratish</button>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Dock Navigation -->
+    <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Asosiy navigatsiya">
+      <button type="button" class="nav-item active" data-nav="home">
+        <span class="nav-ico">✦</span>
+        <span>Bosh</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="tutor">
+        <span class="nav-ico">🧠</span>
+        <span>Ustoz</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="studio">
+        <span class="nav-ico">⚡</span>
+        <span>Studiya</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="plan">
+        <span class="nav-ico">⏰</span>
+        <span>Reja</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="profile">
+        <span class="nav-ico">👤</span>
+        <span>Profil</span>
+      </button>
+      <button type="button" class="nav-item hidden" id="nav-admin-btn" data-nav="admin">
+        <span class="nav-ico">🛡️</span>
+        <span>Admin</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal Overlay (Duels, Share Card, Study Pack, Cram Plan) -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-sheet" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3 id="modal-title">Modal</h3>
+        <button type="button" class="icon-chip" id="modal-close-btn">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="/webapp-assets/fx.js?v=2.0"></script>
+  <script src="/webapp-assets/app.js?v=2.0"></script>
+</body>
+</html>

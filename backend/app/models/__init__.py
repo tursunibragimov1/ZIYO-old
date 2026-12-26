@@ -18,6 +18,15 @@ from app.models.learning import (
 )
 
 from app.models.settings import AppSetting
+from app.models.ecosystem import (
+    FlashcardDeck,
+    Flashcard,
+    ExamReminder,
+    DuelChallenge,
+    DuelParticipant,
+    StudyPack,
+    VisualDiagram,
+)
 
 __all__ = [
     "Base", "UUID", "JSONB",
@@ -31,4 +40,6 @@ __all__ = [
     "ChatSession", "ChatMessage",
     "Exam", "ExamStatus", "Question", "ExamAttempt",
     "AdminAction", "SystemLog", "AIProviderStatus", "AppSetting",
+    "FlashcardDeck", "Flashcard", "ExamReminder",
+    "DuelChallenge", "DuelParticipant", "StudyPack", "VisualDiagram",
 ]

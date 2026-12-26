@@ -62,7 +62,19 @@ def _add_missing_columns(sync_conn) -> None:
                 continue
             col_type = column.type.compile(dialect=sync_conn.dialect)
             stmt = f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {col_type}'
-            if not column.nullable and column.server_default is not None:
+            default_sql = None
+            if column.default is not None and column.default.is_scalar:
+                arg = column.default.arg
+                if isinstance(arg, bool):
+                    default_sql = "1" if arg else "0"
+                elif isinstance(arg, (int, float)):
+                    default_sql = str(arg)
+                elif isinstance(arg, str):
+                    safe_arg = arg.replace("'", "''")
+                    default_sql = f"'{safe_arg}'"
+            if not column.nullable and default_sql is not None:
+                stmt += f" NOT NULL DEFAULT {default_sql}"
+            elif not column.nullable and column.server_default is not None:
                 stmt += " NOT NULL"
             elif not column.nullable:
                 logger.warning(

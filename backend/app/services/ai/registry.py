@@ -1,26 +1,53 @@
-"""Provider registry: picks the first configured real provider, else demo.
-
-Priority comes from settings.AI_PROVIDER_PRIORITY. Demo is used only when
-AI_ALLOW_DEMO is on and no real provider is configured — and is always
-labelled ai_mode="demo" upstream.
-"""
+"""Provider registry: orders real providers by priority, handles demo fallback and telemetry."""
 from app.core.config import get_settings
 from app.services.ai.base import AIProvider
 from app.services.ai.demo import DemoProvider
 from app.services.ai.http_providers import (
-    GeminiProvider, GroqProvider, HuggingFaceProvider, OllamaProvider, OpenRouterProvider,
+    DeepSeekProvider,
+    GeminiProvider,
+    GroqProvider,
+    HuggingFaceProvider,
+    NvidiaProvider,
+    OllamaProvider,
+    OpenAIProvider,
+    OpenRouterProvider,
 )
 
-settings = get_settings()
-
 _PROVIDERS: dict[str, AIProvider] = {
-    "ollama": OllamaProvider(),
-    "groq": GroqProvider(),
     "gemini": GeminiProvider(),
+    "groq": GroqProvider(),
+    "nvidia": NvidiaProvider(),
+    "openai": OpenAIProvider(),
     "openrouter": OpenRouterProvider(),
     "huggingface": HuggingFaceProvider(),
+    "deepseek": DeepSeekProvider(),
+    "ollama": OllamaProvider(),
     "demo": DemoProvider(),
 }
+
+_RUNTIME_PRIORITY: list[str] = []
+
+
+def set_runtime_priority(priority: list[str] | None) -> None:
+    _RUNTIME_PRIORITY.clear()
+    if priority:
+        for p in priority:
+            name = str(p).strip().lower()
+            if name in _PROVIDERS and name != "demo" and name not in _RUNTIME_PRIORITY:
+                _RUNTIME_PRIORITY.append(name)
+
+
+def get_priority_order() -> list[str]:
+    settings = get_settings()
+    base = _RUNTIME_PRIORITY or list(settings.AI_PROVIDER_PRIORITY)
+    out = []
+    for name in base:
+        if name in _PROVIDERS and name != "demo" and name not in out:
+            out.append(name)
+    for name in _PROVIDERS:
+        if name != "demo" and name not in out:
+            out.append(name)
+    return out
 
 
 def get_all_providers() -> dict[str, AIProvider]:
@@ -28,27 +55,45 @@ def get_all_providers() -> dict[str, AIProvider]:
 
 
 def get_provider() -> AIProvider:
-    for name in settings.AI_PROVIDER_PRIORITY:
+    settings = get_settings()
+    for name in get_priority_order():
         p = _PROVIDERS.get(name)
         if p and p.is_configured():
-            # Ollama endpoint may be set but server down — caller handles
-            # connection errors by falling through to the next provider.
             return p
     if settings.AI_ALLOW_DEMO:
         return _PROVIDERS["demo"]
     raise RuntimeError(
-        "Hech qanday AI provayder sozlanmagan. .env da GROQ_API_KEY / GEMINI_API_KEY / "
-        "OPENROUTER_API_KEY / HUGGINGFACE_API_KEY dan birini yoki Ollama ni sozlang."
+        "Hech qanday AI provayder sozlanmagan. Env da GEMINI_API_KEY / GROQ_API_KEY / "
+        "NVIDIA_API_KEY / OPENAI_API_KEY / OPENROUTER_API_KEY dan birini sozlang."
     )
 
 
 def provider_statuses() -> list[dict]:
+    order = get_priority_order()
     out = []
-    for name, p in _PROVIDERS.items():
+    for idx, name in enumerate(order):
+        p = _PROVIDERS[name]
+        masked = p.masked_key() if hasattr(p, "masked_key") else None
+        models = p.get_models() if hasattr(p, "get_models") else []
         out.append({
             "provider": name,
+            "priority": idx + 1,
             "ai_mode": p.ai_mode,
             "configured": p.is_configured(),
-            "is_demo": p.ai_mode == "demo",
+            "supports_vision": getattr(p, "supports_vision", False),
+            "masked_key": masked,
+            "models": models,
+            "is_demo": False,
         })
+    demo = _PROVIDERS["demo"]
+    out.append({
+        "provider": "demo",
+        "priority": len(order) + 1,
+        "ai_mode": demo.ai_mode,
+        "configured": True,
+        "supports_vision": False,
+        "masked_key": None,
+        "models": ["template-v1"],
+        "is_demo": True,
+    })
     return out

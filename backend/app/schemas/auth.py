@@ -13,6 +13,8 @@ class RegisterRequest(BaseModel):
     phone: Optional[str] = Field(default=None, max_length=20)
     referral_code: Optional[str] = Field(default=None, max_length=20)
     mode: str = Field(default="simple", pattern="^(simple|pro)$")
+    faculty: str = Field(default="general", pattern="^(medical|law|general|teacher)$")
+    university: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("email", mode="before")
     @classmethod
@@ -50,6 +52,11 @@ class UserOut(BaseModel):
     is_verified: bool
     premium_until: Optional[datetime] = None
     mode: str = "simple"
+    faculty: str = "general"
+    university: Optional[str] = None
+    xp: int = 0
+    streak_days: int = 0
+    longest_streak: int = 0
     telegram_id: Optional[str] = None
     created_at: datetime
 
@@ -60,11 +67,19 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = Field(default=None, min_length=2, max_length=255)
     phone: Optional[str] = Field(default=None, max_length=20)
     mode: Optional[str] = Field(default=None, pattern="^(simple|pro)$")
+    faculty: Optional[str] = Field(default=None, pattern="^(medical|law|general|teacher)$")
+    university: Optional[str] = Field(default=None, max_length=255)
 
 
 class TelegramAuthRequest(BaseModel):
-    """Telegram WebApp initData or bot-issued one-time code exchange."""
+    """Bot backend-to-backend call."""
     telegram_id: str
     username: Optional[str] = None
     full_name: Optional[str] = None
     referral_code: Optional[str] = None
+
+
+class TelegramWebAppAuthRequest(BaseModel):
+    """Telegram Mini App cryptographic initData verification payload."""
+    init_data: str = Field(min_length=10)
+    start_param: Optional[str] = None

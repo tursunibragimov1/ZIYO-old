@@ -46,6 +46,12 @@ class User(Base):
     credits: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     premium_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     mode: Mapped[str] = mapped_column(String(20), default="simple", nullable=False)  # simple | pro
+    faculty: Mapped[str] = mapped_column(String(40), default="general", nullable=False)  # medical | law | general | teacher
+    university: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    xp: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    streak_days: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    longest_streak: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_active_date: Mapped[str | None] = mapped_column(String(20), nullable=True)  # YYYY-MM-DD
     telegram_id: Mapped[str | None] = mapped_column(String(30), unique=True, index=True, nullable=True)
     referral_code: Mapped[str] = mapped_column(
         String(20), unique=True, index=True, nullable=False
@@ -111,7 +117,6 @@ class User(Base):
 
     __table_args__ = (
         Index("ix_users_email_active", "email", "is_active"),
-        Index("ix_users_referral_code", "referral_code"),
     )
 
 
@@ -163,7 +168,7 @@ class ReferralReward(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("referrer_id", "referred_id", name="uq_referrer_referred"),
+        UniqueConstraint("referrer_id", "referred_id", "reward_type", name="uq_referrer_referred_type"),
         Index("ix_referral_rewards_referrer", "referrer_id"),
         Index("ix_referral_rewards_referred", "referred_id"),
         Index("ix_referral_rewards_status", "status"),

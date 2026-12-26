@@ -55,8 +55,8 @@ async def grant_first_use_rewards(db: AsyncSession, user: User, service_usage_id
         select(ReferralReward).where(
             ReferralReward.referred_id == user.id,
             ReferralReward.referrer_id == user.referred_by_id,
-        )
-    )).scalar_one_or_none()
+        ).limit(1)
+    )).scalars().first()
     if existing is not None:
         return []
 
