@@ -1,12 +1,31 @@
 from functools import lru_cache
-from typing import List, Optional
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field
+from typing import Annotated, List, Optional
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic import Field, field_validator
+
+
+def _parse_str_list(v) -> List[str]:
+    if isinstance(v, list):
+        return [str(x).strip() for x in v if str(x).strip()]
+    if isinstance(v, str):
+        s = v.strip()
+        if not s:
+            return []
+        if s.startswith("["):
+            import json
+            try:
+                parsed = json.loads(s)
+                if isinstance(parsed, list):
+                    return [str(x).strip() for x in parsed if str(x).strip()]
+            except Exception:
+                pass
+        return [x.strip() for x in s.split(",") if x.strip()]
+    return []
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "../.env", "backend/.env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -14,7 +33,7 @@ class Settings(BaseSettings):
 
     # App
     APP_NAME: str = "ZIYO+"
-    APP_VERSION: str = "1.0.0"
+    APP_VERSION: str = "2.0.0"
     DEBUG: bool = False
     API_V1_PREFIX: str = "/api/v1"
 
@@ -41,12 +60,14 @@ class Settings(BaseSettings):
     BCRYPT_ROUNDS: int = 12
 
     # CORS
-    CORS_ORIGINS: List[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://localhost:8000"])
+    CORS_ORIGINS: Annotated[List[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:3000", "http://localhost:8000"]
+    )
 
     # File Upload
     MAX_FILE_SIZE: int = 50 * 1024 * 1024  # 50MB
     UPLOAD_DIR: str = "./uploads"
-    ALLOWED_EXTENSIONS: List[str] = Field(default_factory=lambda: [
+    ALLOWED_EXTENSIONS: Annotated[List[str], NoDecode] = Field(default_factory=lambda: [
         ".pdf", ".docx", ".pptx", ".txt", ".md",
         ".jpg", ".jpeg", ".png", ".bmp", ".tiff"
     ])
@@ -85,9 +106,14 @@ class Settings(BaseSettings):
     FREE_MAX_SUBJECTS: int = 5
 
     # AI Provider Priority (free tiers first)
-    AI_PROVIDER_PRIORITY: List[str] = Field(default_factory=lambda: [
+    AI_PROVIDER_PRIORITY: Annotated[List[str], NoDecode] = Field(default_factory=lambda: [
         "gemini", "groq", "nvidia", "openrouter", "openai", "huggingface", "deepseek", "ollama"
     ])
+
+    @field_validator("CORS_ORIGINS", "ALLOWED_EXTENSIONS", "AI_PROVIDER_PRIORITY", mode="before")
+    @classmethod
+    def _validate_list_fields(cls, v):
+        return _parse_str_list(v)
 
     # OCR
     TESSERACT_CMD: str = "tesseract"

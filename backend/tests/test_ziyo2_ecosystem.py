@@ -95,9 +95,24 @@ async def test_multi_provider_fallback_gemini_429_to_nvidia(monkeypatch):
         assert "[REDACTED_KEY]" in (telem["gemini"]["last_error"] or "")
         assert "AIzaFakeSecretKey" not in (telem["gemini"]["last_error"] or "")
     finally:
+        await ai_gen.flush_telemetry()
         set_runtime_overrides(keys={}, models={})
         set_runtime_priority([])
         ai_gen.clear_cooldowns()
+
+
+def test_env_comma_lists_and_db_url_normalization(monkeypatch):
+    from app.core.config import Settings
+    from app.core.database import _normalize_db_url
+
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:3000,https://ziyo.bot-hosting.net")
+    monkeypatch.setenv("AI_PROVIDER_PRIORITY", "gemini,groq,nvidia")
+    s = Settings()
+    assert s.CORS_ORIGINS == ["http://localhost:3000", "https://ziyo.bot-hosting.net"]
+    assert s.AI_PROVIDER_PRIORITY == ["gemini", "groq", "nvidia"]
+    assert _normalize_db_url("postgres://u:p@host/db") == "postgresql+asyncpg://u:p@host/db"
+    assert _normalize_db_url("postgresql://u:p@host/db") == "postgresql+asyncpg://u:p@host/db"
+    assert _normalize_db_url("sqlite:///./ziyo.db") == "sqlite+aiosqlite:///./ziyo.db"
 
 
 @pytest.mark.asyncio

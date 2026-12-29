@@ -106,12 +106,22 @@ async def _persist_status(provider: str, ok: bool, model: str, latency_ms: int, 
         pass
 
 
+_PERSIST_TASKS: set[asyncio.Task] = set()
+
+
 def _schedule_persist(provider: str, ok: bool, model: str, latency_ms: int, error: str | None) -> None:
     try:
         loop = asyncio.get_running_loop()
-        loop.create_task(_persist_status(provider, ok, model, latency_ms, error))
+        task = loop.create_task(_persist_status(provider, ok, model, latency_ms, error))
+        _PERSIST_TASKS.add(task)
+        task.add_done_callback(_PERSIST_TASKS.discard)
     except RuntimeError:
         pass
+
+
+async def flush_telemetry() -> None:
+    if _PERSIST_TASKS:
+        await asyncio.gather(*list(_PERSIST_TASKS), return_exceptions=True)
 
 
 async def generate_text(

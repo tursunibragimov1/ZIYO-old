@@ -11,10 +11,24 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
+
+def _normalize_db_url(url: str) -> str:
+    url = (url or "").strip()
+    if url.startswith("postgres://"):
+        return "postgresql+asyncpg://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+asyncpg://" + url[len("postgresql://"):]
+    if url.startswith("sqlite:///") and "+aiosqlite" not in url:
+        return "sqlite+aiosqlite:///" + url[len("sqlite:///"):]
+    return url
+
+
+_DB_URL = _normalize_db_url(settings.DATABASE_URL)
+
 engine = create_async_engine(
-    settings.DATABASE_URL,
+    _DB_URL,
     echo=settings.DATABASE_ECHO,
-    poolclass=NullPool if "sqlite" in settings.DATABASE_URL else None,
+    poolclass=NullPool if "sqlite" in _DB_URL else None,
     future=True,
 )
 
@@ -40,6 +54,31 @@ async def get_db() -> AsyncSession:
             raise
         finally:
             await session.close()
+
+
+def _migrate_legacy_constraints(sync_conn) -> None:
+    """Upgrade old SQLite referral_rewards unique constraint if it lacks reward_type."""
+    if sync_conn.dialect.name != "sqlite":
+        return
+    row = sync_conn.execute(
+        text("SELECT sql FROM sqlite_master WHERE type='table' AND name='referral_rewards'")
+    ).fetchone()
+    if not row or not row[0]:
+        return
+    ddl = row[0]
+    if "uq_referrer_referred" in ddl and "uq_referrer_referred_type" not in ddl:
+        sync_conn.execute(text("PRAGMA foreign_keys=OFF"))
+        sync_conn.execute(text("ALTER TABLE referral_rewards RENAME TO _referral_rewards_old"))
+        Base.metadata.tables["referral_rewards"].create(bind=sync_conn)
+        sync_conn.execute(text(
+            "INSERT INTO referral_rewards "
+            "(id, referrer_id, referred_id, reward_type, amount, status, transaction_id, service_usage_id, created_at, completed_at) "
+            "SELECT id, referrer_id, referred_id, reward_type, amount, status, transaction_id, service_usage_id, created_at, completed_at "
+            "FROM _referral_rewards_old"
+        ))
+        sync_conn.execute(text("DROP TABLE _referral_rewards_old"))
+        sync_conn.execute(text("PRAGMA foreign_keys=ON"))
+        logger.info("Migrated legacy referral_rewards unique constraint to include reward_type")
 
 
 def _add_missing_columns(sync_conn) -> None:
@@ -90,6 +129,7 @@ async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_add_missing_columns)
+        await conn.run_sync(_migrate_legacy_constraints)
 
 
 async def close_db() -> None:
