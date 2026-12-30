@@ -16,7 +16,7 @@ Shior: **Bilim. Imkoniyat. Kelajak.**
 Barcha kalitlar ixtiyoriy (vergul bilan bir nechta kalit kiritish ham mumkin). Ustuvorlik zanjiri:
 `gemini → groq → nvidia → openrouter → openai → huggingface → deepseek → ollama`
 
-- **Gemini:** `GEMINI_API_KEY` (yoki `GOOGLE_API_KEY`) — `gemini-2.5-flash` + Vision rasm tahlili
+- **Gemini:** `GEMINI_API_KEY` (yoki `GOOGLE_API_KEY`) — `gemini-3.8-flash` (model avtomatik topiladi) + Vision rasm tahlili
 - **Groq:** `GROQ_API_KEY` — `llama-3.3-70b-versatile` + Llama-4 Vision
 - **NVIDIA NIM:** `NVIDIA_API_KEY` (yoki `NVAPI_KEY`) — `meta/llama-3.3-70b-instruct`
 - **OpenRouter:** `OPENROUTER_API_KEY` — bepul modellar fallback
