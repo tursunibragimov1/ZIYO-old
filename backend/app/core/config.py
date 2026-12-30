@@ -79,7 +79,7 @@ class Settings(BaseSettings):
     GROQ_MODEL: str = "llama-3.3-70b-versatile"
     GEMINI_API_KEY: Optional[str] = None
     GOOGLE_API_KEY: Optional[str] = None
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.8-flash"
     NVIDIA_API_KEY: Optional[str] = None
     NVAPI_KEY: Optional[str] = None
     NVIDIA_MODEL: str = "meta/llama-3.3-70b-instruct"
