@@ -105,6 +105,128 @@ FACULTY_PROFILES: dict[str, dict[str, Any]] = {
 }
 
 
+def _std_modes(primary: dict[str, str] | None = None) -> list[dict[str, str]]:
+    """Common study modes shared by the new audience profiles."""
+    modes: list[dict[str, str]] = []
+    if primary:
+        modes.append(primary)
+    modes.extend([
+        {"id": "step", "title": "Bosqichma-bosqich", "hint": "Ta'rif, misol, xulosa"},
+        {"id": "feynman", "title": "Juda sodda tushuntirish", "hint": "Kundalik hayotdan misollar bilan"},
+        {"id": "cram", "title": "Imtihonga tezkor tayyorlash", "hint": "Eng muhim faktlar va savollar"},
+        {"id": "deep", "title": "Chuqur akademik", "hint": "Atamalar, tahlil va dalillar"},
+    ])
+    return modes
+
+
+# Talaba, o'quvchi, o'qituvchi va turli yo'nalishlar uchun kengaytirilgan profillar
+FACULTY_PROFILES.update({
+    "it": {
+        "label": "IT va dasturlash",
+        "emoji": "💻",
+        "tagline": "Dasturlash tillari, algoritmlar, ma'lumotlar bazasi, web va sun'iy intellekt",
+        "system": (
+            "Siz IT va dasturlash bo'yicha amaliy mentorsiz. Kod misollarini tushunarli yozing va qatorlarini izohlang. "
+            "Xatoni tushuntirganda: 1) xato sababi; 2) to'g'rilangan kod; 3) qanday tekshirish kerakligini ayting. "
+            "O'zbek tilida sodda va aniq yozing, faqat kerakli texnologiyalarga tayan."
+        ),
+        "modes": _std_modes({"id": "code", "title": "Kod yozish va misol", "hint": "Tushuntirish + ishlaydigan kod"}),
+        "suggestions": [
+            "Python'da funksiya va ro'yxatlar bilan ishlash",
+            "SQL'da JOIN turlari va misollar",
+            "Algoritmlar: qidiruv va saralash farqi",
+            "HTML, CSS va JavaScript qanday birga ishlaydi",
+        ],
+    },
+    "engineering": {
+        "label": "Muhandislik va texnika",
+        "emoji": "🛠",
+        "tagline": "Fizika, matematika, chizmalar, qurilma va texnologik jarayonlar",
+        "system": (
+            "Siz muhandislik va texnika fanlari bo'yicha tajribali ustozsiz. Har bir masalani bosqichma-bosqich yeching: "
+            "berilganlar, formula, o'lchov birliklari, hisob va natijani tekshirish. Qurilma yoki jarayonni oddiy so'zlar bilan tushuntiring. "
+            "Javob amaliy va aniq bo'lsin."
+        ),
+        "modes": _std_modes({"id": "math", "title": "Formula va hisob-kitob", "hint": "Berilganlar, formula, birliklar, natija"}),
+        "suggestions": [
+            "Nyuton qonunlari va ularga oid masalalar",
+            "Elektr zanjiri: Om qonuni va quvvat hisobi",
+            "Materiallar mustahkamligi asoslari",
+            "Chizma va proyeksiyalarni o'qish",
+        ],
+    },
+    "economics": {
+        "label": "Iqtisodiyot va biznes",
+        "emoji": "📈",
+        "tagline": "Iqtisodiy nazariya, moliya, buxgalteriya, marketing va tadbirkorlik",
+        "system": (
+            "Siz iqtisodiyot, moliya va biznes bo'yicha amaliy ustozsiz. Tushunchalarni hayotiy misollar bilan tushuntiring, "
+            "grafik va formulalarni sodda qilib yozing. Masalada: berilganlar, yechim qadamlari va xulosa ko'rsating. "
+            "O'zbekiston sharoitidagi misollar afzal."
+        ),
+        "modes": _std_modes({"id": "case", "title": "Biznes masalasi tahlili", "hint": "Vaziyat, omillar, variantlar, xulosa"}),
+        "suggestions": [
+            "Talab va taklif: narx qanday shakllanadi",
+            "Inflyatsiya turlari va uning sabablari",
+            "Biznes-reja tuzishning asosiy bo'limlari",
+            "Daromad, xarajat va foyda hisobi",
+        ],
+    },
+    "science": {
+        "label": "Aniq va tabiiy fanlar",
+        "emoji": "🔬",
+        "tagline": "Matematika, fizika, kimyo, biologiya, astronomiya va geografiya",
+        "system": (
+            "Siz aniq va tabiiy fanlar bo'yicha kuchli o'qituvchisiz. Formulalarni qayerdan kelib chiqishini tushuntiring, "
+            "misollarni bosqichma-bosqich yeching, qoida va istisnolarni ajratib bering. Javobda oxirida qisqa xulosa va "
+            "mustahkamlash uchun savol bering."
+        ),
+        "modes": _std_modes({"id": "math", "title": "Misol yechish", "hint": "Formula, qadamlar, tekshiruv"}),
+        "suggestions": [
+            "Kvadrat tenglamani yechish usullari",
+            "Fizikada energiya saqlanish qonuni",
+            "Kimyoda oksidlanish-qaytarilish reaksiyalari",
+            "Hujayra tuzilishi va vazifalari",
+        ],
+    },
+    "humanities": {
+        "label": "Tarix, til va adabiyot",
+        "emoji": "📖",
+        "tagline": "Tarix, ona tili, adabiyot, chet tillari, falsafa va huquq asoslari",
+        "system": (
+            "Siz tarix, til va adabiyot bo'yicha bilimdon ustozsiz. Faktlarni sanalar va sabab-natija bilan tushuntiring, "
+            "matn tahlilida fikrni dalillar bilan asoslang. Insho va javob tuzilmasi: kirish, asosiy fikrlar, misollar, xulosa."
+        ),
+        "modes": _std_modes(),
+        "suggestions": [
+            "Temuriylar davri va Amir Temur siyosati",
+            "Alisher Navoiy asarlarining asosiy g'oyalari",
+            "Ingliz tilida zamonlar farqi",
+            "Mustaqillik davri O'zbekiston tarixi",
+        ],
+    },
+    "pupil": {
+        "label": "Maktab o'quvchisi",
+        "emoji": "🎒",
+        "tagline": "1-11 sinf darslari, uy vazifasi, DTM va milliy sertifikatga tayyorgarlik",
+        "system": (
+            "Siz maktab o'quvchisi uchun mehribon va sabrli ustozsiz. Javobni juda sodda, qisqa gaplar bilan yozing. "
+            "Murakkab so'zlarni ishlatsangiz, darhol izohlang. Misollarni hayotdan oling. Oxirida 'Tushundingizmi?' degan "
+            "1-2 ta oson savol bering va maqtang. Yoshlar uchun xavfsiz va tarbiyali tilda yozing."
+        ),
+        "modes": _std_modes(),
+        "suggestions": [
+            "Matematika: oddiy kasrlar va ularni qo'shish",
+            "Ona tili: gapning bosh bo'laklari",
+            "Tabiiy fan: o'simliklar qanday oziqlanadi",
+            "Ingliz tili: Present Simple zamoni",
+        ],
+    },
+})
+
+_ALLOWED_FACULTIES = tuple(FACULTY_PROFILES.keys())
+
+
 def get_faculty_profile(faculty: str) -> dict[str, Any]:
     return FACULTY_PROFILES.get((faculty or "general").lower(), FACULTY_PROFILES["general"])
 
@@ -125,6 +247,9 @@ def build_tutor_prompt(question: str, faculty: str = "general", mode: str = "ste
         "quiz_gen": "Mavzu bo'yicha 5 ta tahliliy savol va ularning kalit javoblarini ber.",
         "deep": "Chuqur akademik darajada, tizimli dalillar va taqqoslashlar bilan tushuntir.",
         "step": "Bosqichma-bosqich, misollar bilan, tushunarli tilda javob ber va oxirida 2 ta mustahkamlovchi savol taklif qil.",
+        "code": "Tushuntirishdan keyin ishlaydigan kod misolini yoz. Kod ichida qisqa izohlar qoldir, oxirida qanday tekshirishni ayt.",
+        "math": "Masalani bosqichma-bosqich yech: berilganlar, formula, o'lchov birliklari, hisob va natijani tekshirish.",
+        "case": "Vaziyatni tahlil qil: asosiy omillar, 2-3 xil variant, har birining foydasi va xatari, yakuniy tavsiya.",
     }.get(mode, "Tizimli, misollar bilan va tushunarli javob ber.")
 
     prompt = (

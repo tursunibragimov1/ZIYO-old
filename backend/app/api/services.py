@@ -243,6 +243,12 @@ async def delete_document(doc_id: UUID, db: AsyncSession = Depends(get_db), user
             Path(doc.file_path).unlink(missing_ok=True)
         except Exception:
             pass
+    try:
+        import shutil
+        from app.services.files import user_upload_dir
+        shutil.rmtree(user_upload_dir(user.id) / "documents" / f"pres_{doc.id}", ignore_errors=True)
+    except Exception:
+        pass
     await db.delete(doc)
     await db.commit()
     return {"ok": True}

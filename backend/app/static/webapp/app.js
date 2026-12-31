@@ -20,6 +20,7 @@
     cardIdx: 0,
     activeDiagram: null,
     activeSubjectId: null,
+    pendingRef: "",
     countdownTimer: null,
   };
 
@@ -130,6 +131,10 @@
   function closeModal() {
     $("#modal-backdrop").classList.add("hidden");
     $("#modal-body").innerHTML = "";
+    $("#modal-body").onclick = null;
+    $("#modal-body").oninput = null;
+    $("#modal-body").onchange = null;
+    state.presEditor = null;
   }
 
   $("#modal-close-btn").addEventListener("click", closeModal);
@@ -148,7 +153,12 @@
       (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) ||
       params.get("startapp") ||
       params.get("start") ||
+      params.get("ref") ||
       "";
+    const lowSP = startParam.toLowerCase();
+    if (startParam && !lowSP.startsWith("duel_") && !lowSP.startsWith("pack_") && !lowSP.startsWith("deck_")) {
+      state.pendingRef = startParam.trim();
+    }
 
     // 1. If inside Telegram Mini App with real initData, verify cryptographically
     if (tg && tg.initData && tg.initData.length > 10) {
@@ -176,6 +186,16 @@
     $("#auth-gate").classList.remove("hidden");
     $("#main-content").classList.add("hidden");
     $("#bottom-nav").classList.add("hidden");
+    applyPendingRefToAuth();
+  }
+
+  function applyPendingRefToAuth() {
+    if (!state.pendingRef) return;
+    const refInput = $("#auth-ref");
+    if (refInput) refInput.value = state.pendingRef;
+    state.authMode = "register";
+    $$("[data-auth-tab]").forEach((b) => b.classList.toggle("active", b.dataset.authTab === "register"));
+    $("#register-only-fields").classList.remove("hidden");
   }
 
   async function loadBootstrap() {
@@ -207,6 +227,7 @@
     renderHome();
     renderTutorSetup();
     renderStudioLists();
+    renderTemplateCards();
     renderPlanView();
     renderProfileView();
   }
@@ -252,13 +273,14 @@
             password,
             full_name: $("#auth-fullname").value.trim() || "ZIYO+ Talabasi",
             faculty: $("#auth-faculty").value,
-            referral_code: $("#auth-ref").value.trim() || null,
+            referral_code: $("#auth-ref").value.trim() || state.pendingRef || null,
           },
         });
       } else {
         res = await api("/auth/login", { method: "POST", json: { email, password } });
       }
       setToken(res.access_token);
+      state.pendingRef = "";
       FX.celebrate();
       await loadBootstrap();
     } catch (err) {
@@ -389,7 +411,29 @@
         { ico: "🃏", title: "3D Flashcardlar", sub: "Imtihon uchun tez yodlash", go: () => { navigate("studio"); switchStudioTab("flashcards"); } },
         { ico: "📝", title: "Test & Bilim Jangi", sub: "OCR test + 1v1 duel", go: () => { navigate("studio"); switchStudioTab("exam"); } },
       ],
+      pupil: [
+        { ico: "🧠", title: "Uy vazifasiga yordam", sub: "Sodda tilda tushuntirish", go: () => { navigate("tutor"); switchTutorTab("chat"); } },
+        { ico: "📊", title: "Maktab taqdimoti", sub: "Tayyor dizayn bilan slayd", go: () => { navigate("studio"); switchStudioTab("docs"); switchDocType("presentation"); } },
+        { ico: "🃏", title: "Yodlash kartalari", sub: "Darsni tez yodlash", go: () => { navigate("studio"); switchStudioTab("flashcards"); } },
+        { ico: "📝", title: "Mavzu bo'yicha test", sub: "O'zingizni sinang", go: () => { navigate("studio"); switchStudioTab("exam"); } },
+      ],
+      teacher: [
+        { ico: "🧑‍🏫", title: "Dars ishlanmasi", sub: "Maqsad, reja va topshiriqlar", go: () => { navigate("tutor"); switchTutorTab("chat"); } },
+        { ico: "📊", title: "Dars taqdimoti", sub: "Tayyor dizayn bilan slayd", go: () => { navigate("studio"); switchStudioTab("docs"); switchDocType("presentation"); } },
+        { ico: "📝", title: "Test va savol banki", sub: "Oson, o'rta, qiyin savollar", go: () => { navigate("studio"); switchStudioTab("exam"); } },
+        { ico: "🃏", title: "Flashcard to'plam", sub: "Mavzuni mustahkamlash", go: () => { navigate("studio"); switchStudioTab("flashcards"); } },
+      ],
+      it: [
+        { ico: "💻", title: "Kod va xatolarni tushunish", sub: "AI dasturlash ustozi", go: () => { navigate("tutor"); switchTutorTab("chat"); } },
+        { ico: "📊", title: "Loyiha taqdimoti", sub: "Tayyor IT dizaynlari", go: () => { navigate("studio"); switchStudioTab("docs"); switchDocType("presentation"); } },
+        { ico: "🃏", title: "IT flashcardlar", sub: "Atamalar va sintaksis", go: () => { navigate("studio"); switchStudioTab("flashcards"); } },
+        { ico: "📝", title: "Bilim Janggi", sub: "Test va 1v1 duel", go: () => { navigate("studio"); switchStudioTab("exam"); } },
+      ],
     };
+    tilesByFaculty.science = tilesByFaculty.general;
+    tilesByFaculty.humanities = tilesByFaculty.general;
+    tilesByFaculty.engineering = tilesByFaculty.general;
+    tilesByFaculty.economics = tilesByFaculty.general;
 
     const tiles = tilesByFaculty[u.faculty] || tilesByFaculty.general;
     const lp = $("#home-launchpad");
@@ -711,10 +755,11 @@
   function switchStudioTab(tab) {
     state.studioTab = tab;
     $$("[data-studio-tab]").forEach((b) => b.classList.toggle("active", b.dataset.studioTab === tab));
-    ["flashcards", "docs", "exam", "subjects"].forEach((t) => {
+    ["flashcards", "docs", "exam", "subjects", "mistakes"].forEach((t) => {
       $(`#studio-panel-${t}`).classList.toggle("active", t === tab);
       $(`#studio-panel-${t}`).classList.toggle("hidden", t !== tab);
     });
+    if (tab === "mistakes") renderMistakesList();
   }
   $$("[data-studio-tab]").forEach((b) => b.addEventListener("click", () => { FX.tap(); switchStudioTab(b.dataset.studioTab); }));
 
@@ -723,6 +768,7 @@
     renderDeckList();
     renderDocList();
     renderExamList();
+    renderMistakesList();
     renderSubjectsList();
   }
 
@@ -865,9 +911,42 @@
   }
 
   // Docs (Essay / Presentation)
+  function renderTemplateCards() {
+    const wrap = $("#doc-template-cards");
+    if (!wrap) return;
+    const tpls = (state.boot && state.boot.templates) || [];
+    wrap.innerHTML = tpls
+      .map(
+        (t) => `
+        <button type="button" class="tpl-card${t.id === $("#doc-template").value ? " selected" : ""}" data-tpl="${esc(t.id)}" role="radio" aria-checked="${t.id === $("#doc-template").value}" title="${esc(t.desc || t.name)}">
+          <span class="tpl-thumb" style="background:${esc(t.bg)};border-color:${esc(t.accent)}22">
+            <span class="tpl-thumb-title" style="color:${esc(t.title)}">${esc(t.name)}</span>
+            <span class="tpl-thumb-bar" style="background:${esc(t.accent)}"></span>
+            <span class="tpl-thumb-line" style="background:${esc(t.body)}66"></span>
+            <span class="tpl-thumb-line short" style="background:${esc(t.body)}44"></span>
+            <span class="tpl-thumb-dot" style="background:${esc(t.accent2 || t.accent)}"></span>
+          </span>
+          <span class="tpl-card-name">${esc(t.emoji)} ${esc(t.name)}</span>
+        </button>`
+      )
+      .join("");
+    wrap.querySelectorAll("[data-tpl]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        FX.tap();
+        $("#doc-template").value = btn.dataset.tpl;
+        wrap.querySelectorAll("[data-tpl]").forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle("selected", on);
+          b.setAttribute("aria-checked", on ? "true" : "false");
+        });
+      });
+    });
+  }
+
   function switchDocType(type) {
     state.docType = type;
     $$("[data-doc-type]").forEach((b) => b.classList.toggle("active", b.dataset.docType === type));
+    if (type === "presentation") renderTemplateCards();
     $("#essay-options-wrap").classList.toggle("hidden", type !== "essay");
     $("#pres-options-wrap").classList.toggle("hidden", type !== "presentation");
     $("#doc-count-label").textContent = type === "essay" ? "Hajmi (bet)" : "Slaydlar soni";
@@ -967,7 +1046,10 @@
             <div class="list-item-title">${d.document_type === "presentation" ? "📊" : "📄"} ${esc(d.title)}</div>
             <div class="list-item-sub">${esc((d.file_format || "").toUpperCase())} · ${esc(d.status)} · ${esc(d.ai_mode || "")}</div>
           </div>
-          ${d.status === "completed" ? `<button type="button" class="btn-secondary small" data-dl-doc="${esc(d.id)}">Yuklash</button>` : ""}
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${d.document_type === "presentation" && d.status === "completed" ? `<button type="button" class="btn-secondary small" data-edit-doc="${esc(d.id)}">✏️ Tahrirlash</button>` : ""}
+            ${d.status === "completed" ? `<button type="button" class="btn-secondary small" data-dl-doc="${esc(d.id)}">Yuklash</button>` : ""}
+          </div>
         </div>
       `
       )
@@ -975,6 +1057,253 @@
     list.querySelectorAll("[data-dl-doc]").forEach((btn) => {
       btn.addEventListener("click", () => downloadDoc(btn.dataset.dlDoc));
     });
+    list.querySelectorAll("[data-edit-doc]").forEach((btn) => {
+      btn.addEventListener("click", () => openPresentationEditor(btn.dataset.editDoc));
+    });
+  }
+
+  // Xatolar daftari
+  function renderMistakesList() {
+    const list = $("#mistakes-list");
+    if (!list) return;
+    const items = (state.boot && state.boot.mistakes) || [];
+    if (!items.length) {
+      list.innerHTML = `<p class="muted-text">Hozircha xato yo'q. Test topshirsangiz, noto'g'ri javoblar shu yerga tushadi.</p>`;
+      return;
+    }
+    list.innerHTML = items
+      .map(
+        (m) => `
+        <div class="list-item">
+          <div class="list-item-main">
+            <div class="list-item-title">❌ ${esc(m.question_text)}</div>
+            <div class="list-item-sub">Siz: ${esc(m.given_answer || "—")} · To'g'ri: ${esc(m.correct_answer || "—")}${m.topic ? " · " + esc(m.topic) : ""}</div>
+          </div>
+          ${m.explanation ? `<div class="list-item-sub">💡 ${esc(m.explanation)}</div>` : ""}
+          ${m.ai_explanation ? `<div class="ai-tip">🤖 ${esc(m.ai_explanation)}</div>` : ""}
+          <div class="mistake-actions">
+            ${!m.ai_explanation ? `<button type="button" class="btn-secondary small" data-explain-mistake="${esc(m.id)}">🤖 AI tushuntirsin</button>` : ""}
+            <button type="button" class="btn-success small" data-resolve-mistake="${esc(m.id)}">✓ Yodladim</button>
+          </div>
+        </div>`
+      )
+      .join("");
+    list.querySelectorAll("[data-resolve-mistake]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await api(`/studio/mistakes/${btn.dataset.resolveMistake}`, { method: "PATCH", json: { resolved: true } });
+          FX.success();
+          toast("✅ Xatolar daftaridan olib tashlandi");
+          await loadBootstrap();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+    list.querySelectorAll("[data-explain-mistake]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        btn.textContent = "⏳ AI o'ylayapti...";
+        try {
+          const res = await api(`/studio/mistakes/${btn.dataset.explainMistake}/explain`, { method: "POST" });
+          const item = items.find((x) => x.id === btn.dataset.explainMistake);
+          if (item) item.ai_explanation = res.ai_explanation;
+          renderMistakesList();
+        } catch (err) {
+          toast(err.message, true);
+          btn.disabled = false;
+          btn.textContent = "🤖 AI tushuntirsin";
+        }
+      });
+    });
+  }
+
+  // ---- Presentation editor (light Canva-style: edit text, images, order, theme) ----
+  function slideEditorHtml(s, i) {
+    return `
+      <div class="ed-slide">
+        <div class="ed-slide-head">
+          <strong>Slayd ${i + 1}</strong>
+          <div class="ed-slide-actions">
+            <button type="button" data-ed-move="-1" data-ed-idx="${i}" title="Yuqoriga">↑</button>
+            <button type="button" data-ed-move="1" data-ed-idx="${i}" title="Pastga">↓</button>
+            <button type="button" data-ed-del="${i}" title="O'chirish">🗑</button>
+          </div>
+        </div>
+        <input type="text" class="ed-slide-title" data-ed-idx="${i}" value="${esc(s.title || "")}" placeholder="Slayd sarlavhasi" />
+        <textarea class="ed-slide-bullets" data-ed-idx="${i}" rows="3" placeholder="Har bir band yangi qatorda...">${esc((s.bullets || []).join("\n"))}</textarea>
+        <div class="ed-slide-media">
+          ${s.image_url ? `<img src="${s.image_url}" class="ed-img-preview" alt="Slayd rasmi" />` : ""}
+          <label class="btn-secondary small">🖼 Rasm qo'shish<input type="file" accept="image/*" data-ed-file="${i}" hidden /></label>
+          ${s.image ? `<button type="button" class="btn-secondary small" data-ed-rm-img="${i}">Rasmni o'chirish</button>` : ""}
+          ${s.image ? `<select class="compact-select ed-layout" data-ed-layout="${i}"><option value="right"${s.layout === "right" ? " selected" : ""}>Rasm o'ngda</option><option value="left"${s.layout === "left" ? " selected" : ""}>Rasm chapda</option></select>` : ""}
+        </div>
+      </div>`;
+  }
+
+  function renderEditorSlides() {
+    const e = state.presEditor;
+    if (!e) return;
+    const wrap = $("#ed-slides");
+    if (wrap) wrap.innerHTML = e.slides.map((s, i) => slideEditorHtml(s, i)).join("");
+  }
+
+  function renderPresentationEditor() {
+    const e = state.presEditor;
+    const tpls = (state.boot && state.boot.templates) || [];
+    openModal(
+      "🎨 Taqdimotni tahrirlash",
+      `
+      <div class="pres-editor">
+        <label class="field-label">Taqdimot nomi</label>
+        <input id="ed-title" type="text" value="${esc(e.title || "")}" />
+        <label class="field-label">Dizayn</label>
+        <div class="tpl-grid" id="ed-tpl-grid">
+          ${tpls.map((t) => `<button type="button" class="tpl-card${t.id === e.template ? " selected" : ""}" data-ed-tpl="${esc(t.id)}">
+            <span class="tpl-thumb" style="background:${esc(t.bg)}"><span class="tpl-thumb-title" style="color:${esc(t.title)}">${esc(t.name)}</span><span class="tpl-thumb-bar" style="background:${esc(t.accent)}"></span><span class="tpl-thumb-dot" style="background:${esc(t.accent2 || t.accent)}"></span></span>
+          </button>`).join("")}
+        </div>
+        <label class="field-label">Muqova rasmi (ixtiyoriy)</label>
+        <div class="ed-cover">
+          ${e.cover_image_url ? `<img src="${e.cover_image_url}" class="ed-img-preview" alt="Muqova" />` : ""}
+          <label class="btn-secondary small">🖼 Rasm tanlash<input type="file" accept="image/*" data-ed-cover-file hidden /></label>
+          ${e.cover_image ? `<button type="button" class="btn-secondary small" data-ed-cover-rm>O'chirish</button>` : ""}
+        </div>
+        <div class="section-head"><h3>Slaydlar</h3><span class="hint-text">Matn, rasm, tartib</span></div>
+        <div id="ed-slides" class="list-stack">${e.slides.map((s, i) => slideEditorHtml(s, i)).join("")}</div>
+        <button type="button" class="btn-secondary full-width" data-ed-add>+ Yangi slayd</button>
+        <button type="button" class="btn-primary full-width" id="ed-save">💾 Saqlash va yuklab olish</button>
+      </div>`
+    );
+    const root = $("#modal-body");
+    root.onclick = async (ev) => {
+      const ed = state.presEditor;
+      if (!ed) return;
+      const tplBtn = ev.target.closest("[data-ed-tpl]");
+      if (tplBtn) {
+        ed.template = tplBtn.dataset.edTpl;
+        root.querySelectorAll("[data-ed-tpl]").forEach((b) => b.classList.toggle("selected", b === tplBtn));
+        return;
+      }
+      if (ev.target.closest("[data-ed-add]")) {
+        ed.slides.push({ title: "Yangi slayd", bullets: [""], image: null, image_url: null, layout: "right" });
+        renderEditorSlides();
+        return;
+      }
+      if (ev.target.closest("[data-ed-cover-rm]")) {
+        ed.cover_image = null;
+        ed.cover_image_url = null;
+        renderPresentationEditor();
+        return;
+      }
+      const del = ev.target.closest("[data-ed-del]");
+      if (del) {
+        if (ed.slides.length <= 1) return toast("Kamida 1 ta slayd bo'lishi kerak", true);
+        ed.slides.splice(Number(del.dataset.edDel), 1);
+        renderEditorSlides();
+        return;
+      }
+      const mv = ev.target.closest("[data-ed-move]");
+      if (mv) {
+        const i = Number(mv.dataset.edIdx), j = i + Number(mv.dataset.edMove);
+        if (j < 0 || j >= ed.slides.length) return;
+        [ed.slides[i], ed.slides[j]] = [ed.slides[j], ed.slides[i]];
+        renderEditorSlides();
+        return;
+      }
+      const rmImg = ev.target.closest("[data-ed-rm-img]");
+      if (rmImg) {
+        const s = ed.slides[Number(rmImg.dataset.edRmImg)];
+        s.image = null;
+        s.image_url = null;
+        renderEditorSlides();
+        return;
+      }
+      if (ev.target.closest("#ed-save")) {
+        const btn = $("#ed-save");
+        btn.disabled = true;
+        btn.textContent = "⏳ Saqlanmoqda...";
+        try {
+          const payload = {
+            title: ed.title || "Taqdimot",
+            template: ed.template,
+            cover_image: ed.cover_image || null,
+            slides: ed.slides.map((s) => ({
+              title: s.title || "",
+              bullets: (s.bullets || []).map((b) => String(b).trim()).filter(Boolean),
+              image: s.image || null,
+              layout: s.layout || "right",
+            })),
+          };
+          const updated = await api(`/studio/presentations/${ed.docId}`, { method: "PUT", json: payload });
+          const docId = updated.id;
+          state.presEditor = null;
+          closeModal();
+          FX.celebrate();
+          toast("✅ Taqdimot yangilandi!");
+          await loadBootstrap();
+          downloadDoc(docId);
+        } catch (err) {
+          toast(err.message, true);
+          btn.disabled = false;
+          btn.textContent = "💾 Saqlash va yuklab olish";
+        }
+      }
+    };
+    root.oninput = (ev) => {
+      const ed = state.presEditor;
+      if (!ed) return;
+      if (ev.target.id === "ed-title") {
+        ed.title = ev.target.value;
+      } else if (ev.target.classList.contains("ed-slide-title")) {
+        ed.slides[Number(ev.target.dataset.edIdx)].title = ev.target.value;
+      } else if (ev.target.classList.contains("ed-slide-bullets")) {
+        ed.slides[Number(ev.target.dataset.edIdx)].bullets = ev.target.value.split("\n");
+      }
+    };
+    root.onchange = async (ev) => {
+      const ed = state.presEditor;
+      if (!ed) return;
+      if (ev.target.matches("[data-ed-layout]")) {
+        ed.slides[Number(ev.target.dataset.edLayout)].layout = ev.target.value;
+        return;
+      }
+      const isCover = ev.target.matches("[data-ed-cover-file]");
+      const isSlide = ev.target.matches("[data-ed-file]");
+      if (!isCover && !isSlide) return;
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      try {
+        toast("🖼 Rasm yuklanmoqda...");
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await api(`/studio/presentations/${ed.docId}/images`, { method: "POST", body: fd });
+        if (isCover) {
+          ed.cover_image = res.filename;
+          ed.cover_image_url = res.data_url;
+          renderPresentationEditor();
+        } else {
+          const s = ed.slides[Number(ev.target.dataset.edFile)];
+          s.image = res.filename;
+          s.image_url = res.data_url;
+          renderEditorSlides();
+        }
+        FX.success();
+        toast("✅ Rasm qo'shildi");
+      } catch (err) {
+        toast(err.message, true);
+      }
+    };
+  }
+
+  async function openPresentationEditor(docId) {
+    try {
+      const data = await api(`/studio/presentations/${docId}`);
+      state.presEditor = Object.assign({ docId }, data);
+      renderPresentationEditor();
+    } catch (err) {
+      toast(err.message, true);
+    }
   }
 
   // Exams & Duels
@@ -1348,6 +1677,8 @@
   function renderPlanView() {
     const b = state.boot;
     $("#plan-ref-link").textContent = b.user.referral_link;
+    const refStats = $("#plan-ref-stats");
+    if (refStats) refStats.textContent = `Taklif qilingan: ${b.user.referrals_count || 0} · Mukofot olgan: ${b.user.referrals_completed || 0}`;
     renderRemindersList();
     renderLeaderboardList($("#full-leaderboard"), b.leaderboard);
   }

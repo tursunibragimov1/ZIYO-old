@@ -488,7 +488,8 @@ async def create_duel(
 
 
 def _duel_public_dict(duel: DuelChallenge, participants: list[tuple[DuelParticipant, str]], include_answers: bool = False) -> dict:
-    bot_name = settings_service.settings.TELEGRAM_BOT_USERNAME or "ziyo_plus_bot"
+    from app.services.bot_links import get_cached_bot_username
+    bot_name = get_cached_bot_username()
     return {
         "id": str(duel.id),
         "code": duel.code,
@@ -630,7 +631,8 @@ async def create_study_pack(user_id: UUID, title: str, faculty: str, pack_type: 
         db.add(pack)
         await db.commit()
         await db.refresh(pack)
-        bot_name = settings_service.settings.TELEGRAM_BOT_USERNAME or "ziyo_plus_bot"
+        from app.services.bot_links import get_bot_username
+        bot_name = await get_bot_username(db)
         return {
             "id": str(pack.id),
             "code": pack.code,

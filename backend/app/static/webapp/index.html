@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/webapp-assets/styles.css?v=2.0" />
+  <link rel="stylesheet" href="/webapp-assets/styles.css?v=2.2" />
 </head>
 <body>
   <canvas id="fx-confetti" aria-hidden="true"></canvas>
@@ -67,10 +67,16 @@
 
             <label class="field-label" for="auth-faculty">Yo'nalish</label>
             <select id="auth-faculty">
-              <option value="medical">🏥 Tibbiyot universiteti</option>
-              <option value="law">⚖️ Yuridik universitet</option>
+              <option value="pupil">🎒 Maktab o'quvchisi (1-11 sinf)</option>
               <option value="general" selected>🎓 Talaba / Abituriyent / DTM</option>
               <option value="teacher">👨‍🏫 O'qituvchi / Ustoz</option>
+              <option value="medical">🏥 Tibbiyot</option>
+              <option value="law">⚖️ Yuridik</option>
+              <option value="it">💻 IT va dasturlash</option>
+              <option value="engineering">🛠 Muhandislik va texnika</option>
+              <option value="economics">📈 Iqtisodiyot va biznes</option>
+              <option value="science">🔬 Aniq va tabiiy fanlar</option>
+              <option value="humanities">📖 Tarix, til va adabiyot</option>
             </select>
 
             <label class="field-label" for="auth-ref">Referal kod (ixtiyoriy)</label>
@@ -140,6 +146,19 @@
           <button type="button" class="text-link" data-nav="studio">Barchasi →</button>
         </div>
         <div class="action-grid" id="home-launchpad"></div>
+
+        <!-- Why ZIYO+ -->
+        <div class="surface-card why-card">
+          <span class="eyebrow-tag">✨ NEGA ZIYO+?</span>
+          <h3>Boshqa AI'lardan farqi — butun o'qish oqimi bitta joyda</h3>
+          <ul class="why-list">
+            <li><b>Faqat sizning materialingizdan javob</b> — PDF/DOCX yuklang, AI sahifa raqami bilan aytadi.</li>
+            <li><b>10 yo'nalish</b> — tibbiyot, huquq, IT, maktab o'quvchisi, o'qituvchi, iqtisod va boshqalar.</li>
+            <li><b>Bir bosishda tayyor natija</b> — referat, 13 dizaynli taqdimot, rasm qo'shish va qo'lda tahrirlash.</li>
+            <li><b>Xatolar daftari</b> — testdagi xatolaringizni AI tushuntiradi, siz ularni yodlab borasiz.</li>
+            <li><b>O'zbek tilida va bepul kredit bilan</b> — boshlash uchun to'lov shart emas.</li>
+          </ul>
+        </div>
 
         <!-- Viral Duel & Community Spark -->
         <div class="surface-card viral-banner">
@@ -247,6 +266,7 @@
             <button type="button" class="seg-btn" data-studio-tab="docs">📄 Hujjat & Slayd</button>
             <button type="button" class="seg-btn" data-studio-tab="exam">📝 Test & Duel</button>
             <button type="button" class="seg-btn" data-studio-tab="subjects">📚 Fanlar (RAG)</button>
+            <button type="button" class="seg-btn" data-studio-tab="mistakes">🩹 Xatolar</button>
           </div>
         </div>
 
@@ -324,12 +344,9 @@
                   </select>
                 </div>
                 <div id="pres-options-wrap" class="hidden">
-                  <label class="field-label" for="doc-template">Slayd dizayni</label>
-                  <select id="doc-template">
-                    <option value="obsidian">Obsidian Teal (Zamonaviy)</option>
-                    <option value="clinical">Clinical Light (Tibbiyot)</option>
-                    <option value="legal">Legal Amber (Yuridik)</option>
-                  </select>
+                  <label class="field-label">Tayyor dizayn</label>
+                  <input type="hidden" id="doc-template" value="navy" />
+                  <div id="doc-template-cards" class="tpl-grid" role="radiogroup" aria-label="Tayyor dizaynlar"></div>
                 </div>
               </div>
               <div class="grid-2">
@@ -380,6 +397,15 @@
           <div id="exam-list" class="list-stack"></div>
         </div>
 
+        <!-- Xatolar daftari (Mistake notebook) -->
+        <div id="studio-panel-mistakes" class="subpanel hidden">
+          <div class="surface-card">
+            <h3>🩹 Xatolar daftari</h3>
+            <p class="muted-text">Testda noto'g'ri javob bergan savollaringiz shu yerga avtomatik tushadi. AI sababini sodda tushuntiradi — "Yodladim" bosib, ro'yxatni tozalab boring.</p>
+          </div>
+          <div id="mistakes-list" class="list-stack"></div>
+        </div>
+
         <!-- Subjects RAG -->
         <div id="studio-panel-subjects" class="subpanel hidden">
           <div class="surface-card">
@@ -420,10 +446,12 @@
         <div class="surface-card">
           <h3>🎁 Do'stlarni Taklif Qilish & Promo</h3>
           <p class="muted-text">Har bir do'stingiz birinchi xizmatdan foydalanganda ikkalangiz ham bonus kredit va Premium kun olasiz!</p>
+          <p class="muted-text" id="plan-ref-stats">Taklif qilingan: 0 · Mukofot olgan: 0</p>
           <div class="copy-box">
             <code id="plan-ref-link">...</code>
             <button type="button" class="btn-primary small" id="copy-ref-btn">Nusxa</button>
           </div>
+          <p class="muted-text mt-12">Qanday ishlaydi: havolani do'stingizga yuboring. Do'st havola orqali botga kirsa, siz unga biriktirilasiz. Do'st birinchi marta AI xizmatidan foydalanganda ikkalangizga mukofot beriladi.</p>
           <form id="promo-form" class="inline-form mt-12">
             <input id="promo-code-input" type="text" placeholder="Promo-kodni kiriting" required />
             <button type="submit" class="btn-secondary">Faollashtirish</button>
@@ -434,10 +462,16 @@
           <h2>Umumiy Reyting</h2>
           <select id="lb-faculty-filter" class="compact-select">
             <option value="">Barcha yo'nalishlar</option>
-            <option value="medical">🏥 Tibbiyot</option>
-            <option value="law">⚖️ Yuridik</option>
+            <option value="pupil">🎒 Maktab o'quvchisi</option>
             <option value="general">🎓 Talaba / DTM</option>
             <option value="teacher">👨‍🏫 O'qituvchi</option>
+            <option value="medical">🏥 Tibbiyot</option>
+            <option value="law">⚖️ Yuridik</option>
+            <option value="it">💻 IT va dasturlash</option>
+            <option value="engineering">🛠 Muhandislik</option>
+            <option value="economics">📈 Iqtisodiyot</option>
+            <option value="science">🔬 Tabiiy fanlar</option>
+            <option value="humanities">📖 Gumanitar fanlar</option>
           </select>
         </div>
         <div id="full-leaderboard" class="surface-card"></div>
@@ -468,10 +502,16 @@
               <div>
                 <label class="field-label" for="prof-faculty">Yo'nalish</label>
                 <select id="prof-faculty">
+                  <option value="pupil">🎒 Maktab o'quvchisi</option>
+                  <option value="general">🎓 Talaba / Abituriyent / DTM</option>
+                  <option value="teacher">👨‍🏫 O'qituvchi / Ustoz</option>
                   <option value="medical">🏥 Tibbiyot</option>
                   <option value="law">⚖️ Yuridik</option>
-                  <option value="general">🎓 Talaba / DTM</option>
-                  <option value="teacher">👨‍🏫 O'qituvchi</option>
+                  <option value="it">💻 IT va dasturlash</option>
+                  <option value="engineering">🛠 Muhandislik va texnika</option>
+                  <option value="economics">📈 Iqtisodiyot va biznes</option>
+                  <option value="science">🔬 Aniq va tabiiy fanlar</option>
+                  <option value="humanities">📖 Tarix, til va adabiyot</option>
                 </select>
               </div>
               <div>
@@ -684,7 +724,7 @@
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
-  <script src="/webapp-assets/fx.js?v=2.0"></script>
-  <script src="/webapp-assets/app.js?v=2.0"></script>
+  <script src="/webapp-assets/fx.js?v=2.2"></script>
+  <script src="/webapp-assets/app.js?v=2.2"></script>
 </body>
 </html>

@@ -30,7 +30,7 @@ from telegram.ext import (
 )
 
 from app.core.config import get_settings
-from app.services import bot_service, settings_service, studio_service
+from app.services import bot_service, settings_service, soya_game, studio_service
 from app.services.bot_service import BotError
 
 settings = get_settings()
@@ -144,23 +144,31 @@ async def _send(update: Update, text: str, reply_markup=None) -> None:
         )
 
 
-BTN_SUBJECTS = "📖 Mening fanlarim"
-BTN_TUTOR = "🧠 AI ustoz"
-BTN_REFERRAL = "🎁 Referal"
+BTN_STUDY = "📚 O'qish"
+BTN_GAME = "🎮 O'yin"
+BTN_REFERRAL = "🎁 Do'stlar"
 BTN_PROFILE = "👤 Profil"
+BTN_HOME = "🏠 Menyu"
+# Eski nomlar (moslik uchun)
+BTN_SUBJECTS = BTN_STUDY
+BTN_TUTOR = "🧠 AI ustoz"
 BTN_SETTINGS = "⚙️ Sozlamalar"
-BTN_HOME = "🏠 Asosiy menyu"
 
 
 def main_keyboard() -> ReplyKeyboardMarkup:
-    """Asosiy menyu: yozish joyi ustidagi pastki klaviatura (resize=True)."""
+    """Minimal asosiy menyu: 4 ta tugma + (bo'lsa) bitta Mini App tugmasi."""
+    rows: list[list[KeyboardButton]] = []
+    wurl = _webapp_url()
+    if wurl:
+        rows.append([KeyboardButton("🚀 Mini App", web_app=WebAppInfo(url=wurl))])
+    rows.extend([
+        [KeyboardButton(BTN_STUDY), KeyboardButton(BTN_GAME)],
+        [KeyboardButton(BTN_REFERRAL), KeyboardButton(BTN_PROFILE)],
+    ])
     return ReplyKeyboardMarkup(
-        [
-            [KeyboardButton(BTN_SUBJECTS), KeyboardButton(BTN_TUTOR)],
-            [KeyboardButton(BTN_REFERRAL), KeyboardButton(BTN_PROFILE)],
-            [KeyboardButton(BTN_SETTINGS)],
-        ],
+        rows,
         resize_keyboard=True,
+        is_persistent=True,
     )
 
 
@@ -176,33 +184,30 @@ def _studio_inline_keyboard(start_param: str | None = None) -> InlineKeyboardMar
     rows: list[list[InlineKeyboardButton]] = []
     wurl = _webapp_url(start_param=start_param)
     if wurl:
-        rows.append([InlineKeyboardButton("🚀 ZIYO+ Mini Appni ochish", web_app=WebAppInfo(url=wurl))])
+        rows.append([InlineKeyboardButton("🚀 ZIYO+ ochish", web_app=WebAppInfo(url=wurl))])
     rows.extend([
         [
-            InlineKeyboardButton("📚 Referat (DOCX)", callback_data="menu:essay"),
-            InlineKeyboardButton("📊 Taqdimot (PPTX)", callback_data="menu:presentation"),
+            InlineKeyboardButton("📝 Referat", callback_data="menu:essay"),
+            InlineKeyboardButton("📊 Taqdimot", callback_data="menu:presentation"),
         ],
         [
-            InlineKeyboardButton("📝 Imtihon / OCR", callback_data="menu:exam"),
-            InlineKeyboardButton("⚔️ Bilim Jangi (Duel)", callback_data="menu:duel"),
+            InlineKeyboardButton("🧠 AI ustoz", callback_data="menu:tutor"),
+            InlineKeyboardButton("📝 Imtihon", callback_data="menu:exam"),
         ],
         [
-            InlineKeyboardButton("🎓 Yo'nalish (Tibbiyot / Yuridik)", callback_data="menu:faculty"),
+            InlineKeyboardButton("🎓 Yo'nalish", callback_data="menu:faculty"),
+            InlineKeyboardButton("📖 Fanlarim", callback_data="menu:subjects"),
         ],
     ])
     return InlineKeyboardMarkup(rows)
 
 
 async def _send_inner(update: Update, text: str, inline_markup=None) -> None:
+    """Ichki javob: bitta xabar, doimiy asosiy klaviatura bilan. Ortiqcha matn yo'q."""
     if inline_markup is None:
-        await _send(update, text, reply_markup=home_keyboard())
+        await _send(update, text, reply_markup=main_keyboard())
     else:
         await _send(update, text, reply_markup=inline_markup)
-        await _send(
-            update,
-            "🏠 Asosiy menyuga qaytish uchun pastdagi tugmani bosing.",
-            reply_markup=home_keyboard(),
-        )
 
 
 def _spawn(coro) -> asyncio.Task:
@@ -270,6 +275,12 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _send(update, f"⚠️ {e}")
         return
 
+    # Deep-link: SOYA anonim o'yiniga qo'shilish
+    if arg.lower().startswith("soya_"):
+        code = arg[5:].strip().upper()
+        await _soya_join_and_show(update, context, code)
+        return
+
     # Deep-link: Duel challenge
     if arg.lower().startswith("duel_"):
         code = arg[5:]
@@ -328,30 +339,26 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await _send(
         update,
-        "👋 ZIYO+ ga xush kelibsiz!\nBilim. Imkoniyat. Kelajak.\n\n"
-        "🏥 Tibbiyot · ⚖️ Yuridik · 🎓 DTM/Talaba · 👨‍🏫 O'qituvchi\n"
-        "📸 Istalgan anatomiya, hujjat yoki test rasmini shu chatga yuborishingiz ham mumkin!",
+        "👋 ZIYO+\nO'qish, tayyorlash va o'yin — bir joyda.\nKerakli bo'limni tanlang 👇",
         reply_markup=main_keyboard(),
     )
-    await _send(update, "⚡ Tezkor studiya va Mini App:", reply_markup=_studio_inline_keyboard())
 
 
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _send(
         update,
-        "ZIYO+ Buyruqlari:\n"
-        "/start — asosiy menyu va Mini App\n"
-        "/faculty — yo'nalishni tanlash (Tibbiyot, Yuridik, DTM, O'qituvchi)\n"
-        "/tutor <savol> — AI ustoz javobi\n"
-        "/essay <mavzu> — referat (DOCX)\n"
-        "/presentation <mavzu> — taqdimot (PPTX)\n"
-        "/duel <mavzu> — do'stlarga ulashiladigan 1v1 test\n"
-        "/remind <mavzu> — ertangi imtihon uchun eslatma\n"
-        "/subjects — mening fanlarim (PDF/RAG)\n"
-        "/profile — profil, XP, streak va kreditlar\n"
-        "/referral — referal havolangiz\n"
-        "/credits — kredit balansi\n\n"
-        "📸 Maslahat: istalgan darslik yoki EKG/sxema rasmini yuborsangiz, Vision AI darhol tahlil qilib beradi!",
+        "ℹ️ Asosiy buyruqlar\n"
+        "/start — menyu\n"
+        "/game — 🔮 SOYA anonim o'yini\n"
+        "/tutor <savol> — AI ustoz\n"
+        "/essay <mavzu> — referat\n"
+        "/presentation <mavzu> — taqdimot\n"
+        "/duel <mavzu> — 1v1 test\n"
+        "/remind <mavzu> — imtihon eslatmasi\n"
+        "/subjects — fanlarim\n"
+        "/profile — profil\n"
+        "/referral — do'stlar havolasi\n"
+        "/credits — kreditlar",
         reply_markup=main_keyboard(),
     )
 
@@ -367,11 +374,13 @@ async def profile_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _send(
         update,
         f"👤 {p['full_name']}\n"
-        f"🎓 Yo'nalish: {p['faculty']} · 🎚 Rejim: {p['mode']}\n"
-        f"💎 Kreditlar: {p['credits']} · Tarif: {p['tier']}\n"
-        f"🔥 Streak: {p['streak_days']} kun · ⚡ {p['xp']} XP\n"
-        f"🎁 Referal kod: {p['referral_code']}",
-        reply_markup=main_keyboard(),
+        f"🎓 {p['faculty']} · {p['mode']}\n"
+        f"💎 {p['credits']} kredit · {p['tier']}\n"
+        f"🔥 {p['streak_days']} kun · ⚡ {p['xp']} XP\n"
+        f"🎁 {p['referral_code']}",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("⚙️ Sozlamalar", callback_data="menu:settings")]
+        ]),
     )
 
 
@@ -386,27 +395,40 @@ async def credits_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def referral_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
+        await bot_service.ensure_user(_tg_id(update), update.effective_user.username,
+                                      update.effective_user.full_name)
         s = await bot_service.get_referral_stats(_tg_id(update))
     except BotError as e:
         await _send(update, f"⚠️ {e}")
         return
     await _send(
         update,
-        f"🎁 Referal havolangiz:\n{s['referral_link']}\n\n"
-        f"Takliflar: {s['total_referrals']} · Mukofotlar: {s['completed_rewards']} · "
-        f"Jami kredit: {s['total_credits_earned']}",
+        f"🎁 Do'stlarni taklif qiling\n{s['referral_link']}\n\n"
+        f"👥 {s['total_referrals']} ta taklif · ✅ {s['completed_rewards']} mukofot\n"
+        f"⏳ {s.get('pending_rewards', 0)} kutilmoqda · 💎 {s['total_credits_earned']} kredit\n\n"
+        "Do'stingiz havoladan kirib birinchi xizmatdan foydalansa, ikkalangizga kredit beriladi.",
         reply_markup=main_keyboard(),
     )
 
 
 async def faculty_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    kb = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🏥 Tibbiyot", callback_data="faculty:medical"),
-         InlineKeyboardButton("⚖️ Yuridik", callback_data="faculty:law")],
-        [InlineKeyboardButton("🎓 Talaba / DTM", callback_data="faculty:general"),
-         InlineKeyboardButton("👨‍🏫 O'qituvchi", callback_data="faculty:teacher")],
-    ])
-    await _send_inner(update, "🎓 Yo'nalishingizni tanlang (AI va xizmatlar shunga moslashadi):", kb)
+    from app.services.faculty_ai import FACULTY_PROFILES
+
+    rows = []
+    row = []
+    for key, prof in FACULTY_PROFILES.items():
+        row.append(InlineKeyboardButton(f"{prof['emoji']} {prof['label']}", callback_data=f"faculty:{key}"))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    await _send_inner(
+        update,
+        "🎓 Kim ekaningizni va yo'nalishingizni tanlang.\n"
+        "Shundan keyin AI ustoz, testlar, flashcardlar va taqdimotlar sizga moslashadi:",
+        InlineKeyboardMarkup(rows),
+    )
 
 
 async def subjects_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -437,7 +459,7 @@ async def presentation_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["awaiting"] = "presentation_topic"
         await _send(update, "📊 Taqdimot mavzusini yozing:")
         return
-    await _start_presentation(update, context, topic)
+    await _ask_presentation_template(update, context, topic)
 
 
 async def duel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -447,6 +469,213 @@ async def duel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _send(update, "⚔️ Bilim Jangi (Duel) mavzusini yozing:")
         return
     await _start_duel(update, topic)
+
+
+# ------------------------------------------------------------------ SOYA game
+
+def _soya_lobby_text(game: soya_game.SoyaGame, tg_id: int) -> str:
+    lines = [
+        f"🔮 SOYA · kod {game.code}",
+        "Anonim so'z o'yini. Ismlar yashirin — faqat raqamlar.",
+        "",
+        "Qo'shilganlar:",
+    ]
+    for p in sorted(game.players.values(), key=lambda x: x.number):
+        marks = []
+        if p.tg_id == game.host_id:
+            marks.append("egasi")
+        if p.tg_id == tg_id:
+            marks.append("siz")
+        suffix = f" ({', '.join(marks)})" if marks else ""
+        lines.append(f"#{p.number}{suffix}")
+    lines.append("")
+    lines.append(
+        f"👥 {len(game.players)}/{soya_game.MAX_PLAYERS} · "
+        f"kamida {soya_game.MIN_PLAYERS} kishi kerak"
+    )
+    return "\n".join(lines)
+
+
+async def _soya_link(code: str) -> str:
+    from app.services.bot_links import get_bot_username
+    bot_name = await get_bot_username()
+    return f"https://t.me/{bot_name}?start=soya_{code}"
+
+
+def _soya_lobby_kb(game: soya_game.SoyaGame, tg_id: int) -> InlineKeyboardMarkup | None:
+    if game.state != "lobby":
+        return None
+    rows: list[list[InlineKeyboardButton]] = []
+    if tg_id == game.host_id:
+        rows.append([InlineKeyboardButton("▶️ Boshlash", callback_data=f"soya_start:{game.code}")])
+    rows.append([
+        InlineKeyboardButton("🔄 Yangilash", callback_data=f"soya_refresh:{game.code}"),
+        InlineKeyboardButton("🚪 Chiqish", callback_data=f"soya_leave:{game.code}"),
+    ])
+    return InlineKeyboardMarkup(rows)
+
+
+async def _send_soya_lobby(update, game: soya_game.SoyaGame, tg_id: int, prefix: str = "") -> None:
+    link = await _soya_link(game.code)
+    text = prefix + _soya_lobby_text(game, tg_id) + f"\n\n🔗 Do'stlarga havola:\n{link}"
+    await _send(update, text, reply_markup=_soya_lobby_kb(game, tg_id))
+
+
+async def _soya_join_and_show(update, context, code: str) -> None:
+    try:
+        user = update.effective_user
+        await bot_service.ensure_user(_tg_id(update), user.username, user.full_name)
+        game, joined = soya_game.join_game(code, _tg_id(update), user.full_name or "")
+    except (BotError, soya_game.SoyaError) as e:
+        await _send(update, f"⚠️ {e}", reply_markup=main_keyboard())
+        return
+    prefix = "✅ Siz o'yinga qo'shildingiz.\n\n" if joined else "🔮 Siz allaqachon bu o'yindasiz.\n\n"
+    await _send_soya_lobby(update, game, _tg_id(update), prefix=prefix)
+
+
+async def _show_study_menu(update) -> None:
+    await _send(
+        update,
+        "📚 O'qish\nNima tayyorlaymiz?",
+        reply_markup=_studio_inline_keyboard(),
+    )
+
+
+async def _show_games(update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    context.user_data.pop("awaiting", None)
+    await _send(
+        update,
+        "🎮 O'yinlar\n\n"
+        "🔮 SOYA — anonim so'z o'yini.\n"
+        "4–10 kishi · ismlar yashirin · 1 so'z ishora · ovoz berish.\n"
+        "Hamma bir so'z oladi, faqat bittasida soya bor.",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("🔮 Soya yaratish", callback_data="soya_create")],
+            [InlineKeyboardButton("🔑 Kod bilan qo'shilish", callback_data="soya_enter")],
+        ]),
+    )
+
+
+async def game_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await _show_games(update, context)
+
+
+async def _soya_send(bot, chat_id: int, text: str, kb=None) -> None:
+    try:
+        await bot.send_message(chat_id=chat_id, text=text, reply_markup=kb)
+    except Exception as e:  # noqa: BLE001
+        logger.debug("SOYA xabar yuborilmadi %s: %s", chat_id, e)
+
+
+async def _soya_launch(bot, game: soya_game.SoyaGame) -> None:
+    for p in sorted(game.players.values(), key=lambda x: x.number):
+        try:
+            await bot.send_chat_action(chat_id=p.tg_id, action="typing")
+            await bot.send_dice(chat_id=p.tg_id, emoji="🎲")
+        except Exception:  # noqa: BLE001
+            pass
+        await _soya_send(
+            bot, p.tg_id,
+            f"🔮 So'zingiz: {p.word}\n\n"
+            "Bu so'zni hech kimga aytmang.\n"
+            "Endi 1 ta so'z bilan ishora yozing (masalan: «issiq»).\n"
+            f"⏳ {soya_game.CLUE_LIMIT} soniya",
+        )
+    _spawn(_soya_watch_clues(bot, game.code, game.round))
+
+
+async def _soya_submit_clue(update, context, text: str, game: soya_game.SoyaGame) -> None:
+    try:
+        game, done = soya_game.submit_clue(game.code, _tg_id(update), text)
+    except soya_game.SoyaError as e:
+        await _send(update, f"⚠️ {e}")
+        return
+    await _send(update, "✅ Ishora yozildi. Boshqalar kutilmoqda…")
+    if done:
+        await _soya_broadcast_clues(context.bot, game.code)
+
+
+async def _soya_broadcast_clues(bot, code: str) -> None:
+    game = soya_game.close_clue(code)
+    if game is None or game.state != "vote":
+        return
+    active = soya_game.active_players(game)
+    lines = [f"🔮 {game.round}-raund ishoralari:"]
+    for p in active:
+        lines.append(f"#{p.number} — {p.clue or '—'}")
+    text = "\n".join(lines) + "\n\nKim soya? Ovoz bering 👇"
+    for p in active:
+        rows: list[list[InlineKeyboardButton]] = []
+        row: list[InlineKeyboardButton] = []
+        for t in active:
+            if t.tg_id == p.tg_id:
+                continue
+            row.append(InlineKeyboardButton(
+                f"#{t.number}", callback_data=f"soya_vote:{code}:{t.number}"
+            ))
+            if len(row) == 4:
+                rows.append(row)
+                row = []
+        if row:
+            rows.append(row)
+        await _soya_send(bot, p.tg_id, text, InlineKeyboardMarkup(rows) if rows else None)
+    _spawn(_soya_watch_votes(bot, code, game.round))
+
+
+async def _soya_finish_vote(bot, code: str) -> None:
+    game = soya_game.close_vote(code)
+    if game is None or game.last_eliminated is None:
+        return
+    out_no = game.last_eliminated
+    shadow_no = soya_game.shadow_number(game)
+    words = f"\n\n🔑 Aholi so'zi: {game.civil_word}\n🌑 Soya so'zi: {game.shadow_word}"
+    if game.state == "ended":
+        if game.winner == "civil":
+            head = (
+                f"🗳 #{out_no} chiqarildi.\n"
+                f"🎭 #{out_no} — SOYA edi!\n"
+                "🎉 Aholi g'alaba qozondi!"
+            )
+        else:
+            head = (
+                f"🗳 #{out_no} chiqarildi.\n"
+                "😇 U oddiy aholi edi.\n"
+                f"🕵️ Soya yashirinib qoldi — #{shadow_no} g'alaba qozondi!"
+            )
+        for p in game.players.values():
+            await _soya_send(bot, p.tg_id, head + words + "\n\nYana o'ynash: 🎮 O'yin")
+        return
+
+    head = (
+        f"🗳 #{out_no} chiqarildi.\n"
+        "😇 U oddiy aholi edi. Soya oramizda…"
+    )
+    for p in soya_game.active_players(game):
+        await _soya_send(
+            bot, p.tg_id,
+            head + f"\n\n🔮 {game.round}-raund: 1 so'z bilan yangi ishora yozing.",
+        )
+    for p in game.players.values():
+        if not p.active:
+            await _soya_send(
+                bot, p.tg_id,
+                f"👻 Siz kuzatuvchisiz. #{p.number} — siz edingiz. Qolganlar o'ynayapti.",
+            )
+    _spawn(_soya_watch_clues(bot, code, game.round))
+
+
+async def _soya_watch_clues(bot, code: str, rnd: int) -> None:
+    await asyncio.sleep(soya_game.CLUE_LIMIT + 1)
+    game = soya_game.get_game(code)
+    if game is not None and game.state == "clue" and game.round == rnd:
+        await _soya_broadcast_clues(bot, code)
+
+
+async def _soya_watch_votes(bot, code: str, rnd: int) -> None:
+    await asyncio.sleep(soya_game.VOTE_LIMIT + 1)
+    game = soya_game.get_game(code)
+    if game is not None and game.state == "vote" and game.round == rnd:
+        await _soya_finish_vote(bot, code)
 
 
 async def remind_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -496,6 +725,8 @@ async def _answer_tutor(update: Update, question: str) -> None:
 
 async def _start_essay(update: Update, context: ContextTypes.DEFAULT_TYPE, topic: str) -> None:
     try:
+        await bot_service.ensure_user(_tg_id(update), update.effective_user.username,
+                                      update.effective_user.full_name)
         task_id = await bot_service.create_essay(_tg_id(update), topic)
     except BotError as e:
         await _send(update, f"⚠️ {e}")
@@ -504,13 +735,46 @@ async def _start_essay(update: Update, context: ContextTypes.DEFAULT_TYPE, topic
     _spawn(_watch_task(context.bot, update.effective_chat.id, _tg_id(update), task_id))
 
 
-async def _start_presentation(update: Update, context: ContextTypes.DEFAULT_TYPE, topic: str) -> None:
+async def _ask_presentation_template(update: Update, context: ContextTypes.DEFAULT_TYPE, topic: str) -> None:
+    """Show ready-made slide designs. One tap starts the generation."""
+    from app.services.presentation_templates import SLIDE_TEMPLATES
+
+    context.user_data["awaiting"] = None
+    context.user_data["presentation_topic_pending"] = topic[:200]
+    rows = []
+    row = []
+    for tpl in SLIDE_TEMPLATES:
+        row.append(InlineKeyboardButton(
+            f"{tpl['emoji']} {tpl['name']}", callback_data=f"pres_tpl:{tpl['id']}"
+        ))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    await _send_inner(
+        update,
+        f"🎨 \"{topic[:80]}\" mavzusi uchun tayyor dizaynni tanlang.\n"
+        "Har biri sodda va chiroyli. Keyin hammasini o'zim tayyorlab beraman.",
+        InlineKeyboardMarkup(rows),
+    )
+
+
+async def _start_presentation(update: Update, context: ContextTypes.DEFAULT_TYPE, topic: str, template: str = "navy") -> None:
+    from app.services.presentation_templates import template_label
+
     try:
-        task_id = await bot_service.create_presentation(_tg_id(update), topic)
+        await bot_service.ensure_user(_tg_id(update), update.effective_user.username,
+                                      update.effective_user.full_name)
+        task_id = await bot_service.create_presentation(_tg_id(update), topic, template=template)
     except BotError as e:
         await _send(update, f"⚠️ {e}")
         return
-    await _send_inner(update, "📊 Taqdimot tayyorlanmoqda... Tayyor bo'lgach faylni shu yerga yuboraman.")
+    await _send_inner(
+        update,
+        f"📊 {template_label(template)} dizaynida taqdimot tayyorlanmoqda...\n"
+        "Tayyor bo'lgach faylni shu yerga yuboraman.",
+    )
     _spawn(_watch_task(context.bot, update.effective_chat.id, _tg_id(update), task_id))
 
 
@@ -609,13 +873,12 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data.pop("subject_id", None)
         await _show_main_menu(update)
         return
-    if text == BTN_SUBJECTS:
+    if text in (BTN_STUDY, BTN_SUBJECTS):
         context.user_data.pop("awaiting", None)
-        await _show_subjects(update, context)
+        await _show_study_menu(update)
         return
-    if text == BTN_TUTOR:
-        context.user_data["awaiting"] = "tutor_question"
-        await _send_inner(update, "🧠 Savolingizni yozing:")
+    if text == BTN_GAME:
+        await _show_games(update, context)
         return
     if text == BTN_REFERRAL:
         context.user_data.pop("awaiting", None)
@@ -625,6 +888,10 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data.pop("awaiting", None)
         await profile_cmd(update, context)
         return
+    if text == BTN_TUTOR:
+        context.user_data["awaiting"] = "tutor_question"
+        await _send_inner(update, "🧠 Savolingizni yozing:")
+        return
     if text == BTN_SETTINGS:
         context.user_data.pop("awaiting", None)
         await _show_settings(update)
@@ -633,10 +900,20 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     awaiting = context.user_data.pop("awaiting", None)
     tg = _tg_id(update)
     try:
+        # Har qanday matn yoki tugmadan oldin foydalanuvchi bazada borligini kafolatlaymiz
+        await bot_service.ensure_user(tg, update.effective_user.username, update.effective_user.full_name)
+        if awaiting == "soya_code":
+            await _soya_join_and_show(update, context, text.strip().upper())
+            return
+        if awaiting is None:
+            soya = soya_game.find_clue_game(tg)
+            if soya is not None:
+                await _soya_submit_clue(update, context, text, soya)
+                return
         if awaiting == "essay_topic":
             await _start_essay(update, context, text)
         elif awaiting == "presentation_topic":
-            await _start_presentation(update, context, text)
+            await _ask_presentation_template(update, context, text)
         elif awaiting == "tutor_question":
             await _answer_tutor(update, text)
         elif awaiting == "duel_topic":
@@ -761,7 +1038,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await reply("📚 Referat mavzusini yozing:")
             elif section == "presentation":
                 context.user_data["awaiting"] = "presentation_topic"
-                await reply("📊 Taqdimot mavzusini yozing:")
+                await reply("📊 Taqdimot mavzusini yozing (masalan: Suvning aylanishi):")
             elif section == "tutor":
                 context.user_data["awaiting"] = "tutor_question"
                 await reply("🧠 Savolingizni yozing:")
@@ -771,6 +1048,8 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             elif section == "duel":
                 context.user_data["awaiting"] = "duel_topic"
                 await reply("⚔️ Bilim Jangi (Duel) mavzusini yozing:")
+            elif section == "game":
+                await _show_games(update, context)
             elif section == "faculty":
                 await faculty_cmd(update, context)
             elif section == "subjects":
@@ -787,10 +1066,97 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await _show_main_menu(update)
             return
 
+        if data == "soya_create":
+            existing = soya_game.find_active_game(tg)
+            if existing is not None:
+                await _send_soya_lobby(chat_update, existing, tg,
+                                       prefix="🔮 Siz allaqachon o'yindasiz.\n\n")
+                return
+            try:
+                game = soya_game.create_game(tg, update.effective_user.full_name or "")
+            except soya_game.SoyaError as e:
+                await _send(chat_update, f"⚠️ {e}")
+                return
+            await _send_soya_lobby(chat_update, game, tg)
+            return
+
+        if data == "soya_enter":
+            context.user_data["awaiting"] = "soya_code"
+            await _send(chat_update, "🔑 O'yin kodini yozing:")
+            return
+
+        if data.startswith("soya_refresh:"):
+            code = data.split(":", 1)[1]
+            game = soya_game.get_game(code)
+            if game is None:
+                await _send(chat_update, "⚠️ O'yin topilmadi yoki tugagan.")
+                return
+            await _send_soya_lobby(chat_update, game, tg)
+            return
+
+        if data.startswith("soya_leave:"):
+            code = data.split(":", 1)[1]
+            try:
+                soya_game.leave_lobby(code, tg)
+            except soya_game.SoyaError as e:
+                await _send(chat_update, f"⚠️ {e}")
+                return
+            await _send(chat_update, "🚪 O'yindan chiqdingiz.", reply_markup=main_keyboard())
+            return
+
+        if data.startswith("soya_start:"):
+            code = data.split(":", 1)[1]
+            try:
+                game = soya_game.start_game(code, tg)
+            except soya_game.SoyaError as e:
+                await query.answer(str(e)[:180], show_alert=True)
+                return
+            await query.answer("O'yin boshlandi! 🎲")
+            try:
+                await query.edit_message_reply_markup(reply_markup=None)
+            except Exception:  # noqa: BLE001
+                pass
+            await _soya_launch(context.bot, game)
+            return
+
+        if data.startswith("soya_vote:"):
+            parts = data.split(":")
+            if len(parts) != 3 or not parts[2].isdigit():
+                return
+            code = parts[1]
+            try:
+                game, done = soya_game.submit_vote(code, tg, int(parts[2]))
+            except soya_game.SoyaError as e:
+                await query.answer(str(e)[:180], show_alert=True)
+                return
+            await query.answer("Ovoz qabul qilindi ✅")
+            try:
+                await query.edit_message_reply_markup(reply_markup=None)
+            except Exception:  # noqa: BLE001
+                pass
+            if done:
+                await _soya_finish_vote(context.bot, code)
+            return
+
+        if data.startswith("pres_tpl:"):
+            template = data.split(":", 1)[1]
+            topic = context.user_data.pop("presentation_topic_pending", None)
+            if not topic:
+                await reply("Mavzu esdan chiqdi. Iltimos, mavzuni qayta yozing.")
+                return
+            await _start_presentation(update, context, topic, template)
+            return
+
         if data.startswith("faculty:"):
             fac = data.split(":", 1)[1]
-            await bot_service.set_faculty(tg, fac)
-            await reply(f"✅ Yo'nalish saqlandi: {fac}")
+            try:
+                await bot_service.set_faculty(tg, fac)
+            except BotError as e:
+                await reply(f"⚠️ {e}")
+                return
+            from app.services.faculty_ai import get_faculty_profile
+            prof = get_faculty_profile(fac)
+            await reply(f"✅ Yo'nalish saqlandi: {prof['emoji']} {prof['label']}")
             return
 
         if data.startswith("mode:"):
@@ -972,6 +1338,7 @@ def build_application(token: str) -> Application:
     app.add_handler(CommandHandler("essay", essay_cmd))
     app.add_handler(CommandHandler("presentation", presentation_cmd))
     app.add_handler(CommandHandler("duel", duel_cmd))
+    app.add_handler(CommandHandler("game", game_cmd))
     app.add_handler(CommandHandler("remind", remind_cmd))
     app.add_handler(CommandHandler("admin", admin_cmd))
     app.add_handler(CallbackQueryHandler(on_callback))
@@ -1022,6 +1389,8 @@ async def start_telegram_bot() -> Application | None:
         _BOT_APP = app
         try:
             me = await app.bot.get_me()
+            from app.services.bot_links import save_bot_username_db
+            await save_bot_username_db(me.username)
             logger.info("Telegram bot polling boshlandi: @%s", me.username)
         except Exception:  # noqa: BLE001
             logger.warning("Bot polling boshlandi (get_me tekshiruvi o'tmadi)")

@@ -101,6 +101,12 @@ async def ensure_user(telegram_id: int, username: str | None, full_name: str | N
             if full_name and user.full_name != full_name:
                 user.full_name = full_name
                 await db.commit()
+            # Eski foydalanuvchi referal havola orqali kelsa ham bog'laymiz
+            if user.referred_by_id is None and referral_code:
+                referrer = await referral_service.resolve_referrer(db, referral_code, user.id)
+                if referrer is not None:
+                    user.referred_by_id = referrer.id
+                    await db.commit()
             return user
 
         free_credits = await settings_service.get_setting(db, "bot_free_credits")
@@ -203,7 +209,7 @@ async def get_referral_stats(telegram_id: int) -> dict:
             select(func.count()).select_from(User).where(User.referred_by_id == user.id)
         )).scalar_one()
         completed = (await db.execute(
-            select(func.count()).select_from(ReferralReward).where(
+            select(func.count(func.distinct(ReferralReward.referred_id))).select_from(ReferralReward).where(
                 ReferralReward.referrer_id == user.id,
                 ReferralReward.status == ReferralRewardStatus.COMPLETED)
         )).scalar_one()
@@ -213,12 +219,14 @@ async def get_referral_stats(telegram_id: int) -> dict:
                 ReferralReward.status == ReferralRewardStatus.COMPLETED,
                 ReferralReward.reward_type == "credits")
         )).scalar_one()
-        bot_name = settings.TELEGRAM_BOT_USERNAME or "ziyo_plus_bot"
+        from app.services.bot_links import get_bot_username
+        bot_name = await get_bot_username(db)
         return {
             "referral_code": user.referral_code,
             "referral_link": f"https://t.me/{bot_name}?start={user.referral_code}",
             "total_referrals": int(total),
             "completed_rewards": int(completed),
+            "pending_rewards": max(0, int(total) - int(completed)),
             "total_credits_earned": int(earned),
         }
 
@@ -395,7 +403,7 @@ async def create_presentation(telegram_id: int, topic: str, subject: str | None 
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / f"{doc_id}.{fmt}"
         if fmt == "pptx":
-            info = doc_service.build_pptx(topic, slides, ai, dest)
+            info = doc_service.build_pptx(topic, slides, ai, dest, template=template)
         else:
             joined = "\n\n".join(
                 f"{s['title']}\n" + "\n".join(f"- {b}" for b in s["bullets"]) for s in slides
@@ -940,6 +948,7 @@ async def submit_exam_answers(telegram_id: int, exam_id: UUID, answers: dict[str
                 correct += 1
             details.append({
                 "question_id": str(q.id), "given": given,
+                "question_text": q.question_text,
                 "correct_answer": q.correct_answer, "is_correct": is_correct,
                 "explanation": q.explanation,
             })
@@ -950,6 +959,20 @@ async def submit_exam_answers(telegram_id: int, exam_id: UUID, answers: dict[str
             answers=answers, completed_at=datetime.now(UTC),
         )
         db.add(attempt)
+        # Xatolar daftari: noto'g'ri javoblarni takrorlanmasdan saqlaymiz
+        from app.models.ecosystem import MistakeEntry
+        existing_q = set((await db.execute(
+            select(MistakeEntry.question_text).where(
+                MistakeEntry.user_id == user.id, MistakeEntry.resolved == False)  # noqa: E712
+        )).scalars().all())
+        for q, d in zip(questions, details):
+            if not d["is_correct"] and q.question_text not in existing_q:
+                db.add(MistakeEntry(
+                    user_id=user.id, exam_id=exam_id, topic=exam.title,
+                    question_text=q.question_text, given_answer=d["given"],
+                    correct_answer=q.correct_answer, explanation=q.explanation,
+                ))
+                existing_q.add(q.question_text)
         await db.commit()
         return {
             "score_percent": score, "correct": correct, "total": total,
@@ -1166,7 +1189,8 @@ async def is_admin(telegram_id: int) -> bool:
 
 
 async def set_faculty(telegram_id: int, faculty: str) -> str:
-    if faculty not in ("medical", "law", "general", "teacher"):
+    from app.services.faculty_ai import FACULTY_PROFILES
+    if faculty not in FACULTY_PROFILES:
         raise BotError("Noto'g'ri yo'nalish.")
     async with async_session_maker() as db:
         user = (await db.execute(
