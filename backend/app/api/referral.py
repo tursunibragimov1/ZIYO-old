@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.user import PromoCode, PromoCodeUsage, ReferralReward, ReferralRewardStatus, User
 from app.schemas.referral import CreditsOut, PromoApplyRequest, PromoApplyResponse, ReferralRewardOut, ReferralStats
+from app.services.bot_links import get_bot_username
 from app.services.credits import is_premium_active
 
 settings = get_settings()
@@ -18,17 +19,17 @@ router = APIRouter(prefix="/referral", tags=["Referral"])
 
 
 @router.get("/code")
-async def my_code(user: User = Depends(get_current_user)):
-    return {"referral_code": user.referral_code, "referral_link": f"https://t.me/{settings.TELEGRAM_BOT_USERNAME or 'ziyo_plus_bot'}?start={user.referral_code}"}
+async def my_code(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    bot_name = await get_bot_username(db)
+    return {"referral_code": user.referral_code, "referral_link": f"https://t.me/{bot_name}?start={user.referral_code}"}
 
 
 @router.get("/stats", response_model=ReferralStats)
 async def stats(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     total = (await db.execute(select(func.count()).select_from(User).where(User.referred_by_id == user.id))).scalar_one()
-    completed = (await db.execute(select(func.count()).select_from(ReferralReward).where(
+    completed = (await db.execute(select(func.count(func.distinct(ReferralReward.referred_id))).select_from(ReferralReward).where(
         ReferralReward.referrer_id == user.id, ReferralReward.status == ReferralRewardStatus.COMPLETED))).scalar_one()
-    pending = (await db.execute(select(func.count()).select_from(ReferralReward).where(
-        ReferralReward.referrer_id == user.id, ReferralReward.status == ReferralRewardStatus.PENDING))).scalar_one()
+    pending = max(0, int(total) - int(completed))
     earned = (await db.execute(select(func.coalesce(func.sum(ReferralReward.amount), 0)).where(
         ReferralReward.referrer_id == user.id, ReferralReward.status == ReferralRewardStatus.COMPLETED,
         ReferralReward.reward_type == "credits"))).scalar_one()
@@ -36,9 +37,10 @@ async def stats(user: User = Depends(get_current_user), db: AsyncSession = Depen
     rank_row = (await db.execute(select(func.count()).select_from(ReferralReward).where(
         ReferralReward.status == ReferralRewardStatus.COMPLETED,
         ReferralReward.referrer_id == user.id))).scalar_one()
+    bot_name = await get_bot_username(db)
     return ReferralStats(
         referral_code=user.referral_code,
-        referral_link=f"https://t.me/{settings.TELEGRAM_BOT_USERNAME or 'ziyo_plus_bot'}?start={user.referral_code}",
+        referral_link=f"https://t.me/{bot_name}?start={user.referral_code}",
         total_referrals=int(total), completed_rewards=int(completed), pending_rewards=int(pending),
         total_credits_earned=int(earned), rank=int(rank_row) if rank_row else None,
     )

@@ -156,7 +156,7 @@ class Settings(BaseSettings):
     # false bo'lsa bot ishga tushmaydi, veb API baribir ishlaydi.
     ENABLE_TELEGRAM_BOT: bool = True
     TELEGRAM_WEBHOOK_URL: Optional[str] = None
-    TELEGRAM_BOT_USERNAME: Optional[str] = None
+    TELEGRAM_BOT_USERNAME: Optional[str] = "B1limdonai2_bot"
     WEBAPP_URL: Optional[str] = None
     PUBLIC_URL: Optional[str] = None
     RENDER_EXTERNAL_URL: Optional[str] = None
