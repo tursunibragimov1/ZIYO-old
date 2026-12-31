@@ -242,7 +242,7 @@ async def test_webapp_hmac_auth_and_end_to_end_studio(seeded, monkeypatch):
         assert len(r_lb.json()) >= 2
 
         # Admin Cockpit endpoints
-        r_ana = await client.get("/api/v1/admin/analytics", headers=hdradm if False else adm_hdr)
+        r_ana = await client.get("/api/v1/admin/analytics", headers=adm_hdr)
         assert r_ana.status_code == 200
         assert r_ana.json()["total_duels"] >= 1
 
