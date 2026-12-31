@@ -26,6 +26,7 @@ from app.models.ecosystem import (
     DuelParticipant,
     StudyPack,
     VisualDiagram,
+    MistakeEntry,
 )
 
 __all__ = [
@@ -42,4 +43,5 @@ __all__ = [
     "AdminAction", "SystemLog", "AIProviderStatus", "AppSetting",
     "FlashcardDeck", "Flashcard", "ExamReminder",
     "DuelChallenge", "DuelParticipant", "StudyPack", "VisualDiagram",
+    "MistakeEntry",
 ]

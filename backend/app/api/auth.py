@@ -200,7 +200,7 @@ async def telegram_webapp_auth(payload: TelegramWebAppAuthRequest, db: AsyncSess
     username = tg_user.get("username")
     start_param = payload.start_param or verified.get("start_param") or ""
     ref_code = None
-    if start_param and not start_param.lower().startswith(("duel_", "pack_")):
+    if start_param and not start_param.lower().startswith(("duel_", "pack_", "deck_")):
         ref_code = start_param
 
     user = (await db.execute(select(User).where(User.telegram_id == tg_id))).scalar_one_or_none()
@@ -229,6 +229,11 @@ async def telegram_webapp_auth(payload: TelegramWebAppAuthRequest, db: AsyncSess
             user.full_name = full_name
         if _is_env_admin(tg_id) and user.role != UserRole.ADMIN:
             user.role = UserRole.ADMIN
+        # Ilgari referalsiz kelgan foydalanuvchi endi referal havola orqali kelsa bog'laymiz
+        if ref_code and user.referred_by_id is None:
+            referrer = await referral_service.resolve_referrer(db, ref_code, user.id)
+            if referrer is not None:
+                user.referred_by_id = referrer.id
         user.last_login_at = datetime.now(UTC)
 
     await db.commit()

@@ -13,7 +13,7 @@ class RegisterRequest(BaseModel):
     phone: Optional[str] = Field(default=None, max_length=20)
     referral_code: Optional[str] = Field(default=None, max_length=20)
     mode: str = Field(default="simple", pattern="^(simple|pro)$")
-    faculty: str = Field(default="general", pattern="^(medical|law|general|teacher)$")
+    faculty: str = Field(default="general", pattern="^(medical|law|it|engineering|economics|science|humanities|general|pupil|teacher)$")
     university: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("email", mode="before")
@@ -67,7 +67,7 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = Field(default=None, min_length=2, max_length=255)
     phone: Optional[str] = Field(default=None, max_length=20)
     mode: Optional[str] = Field(default=None, pattern="^(simple|pro)$")
-    faculty: Optional[str] = Field(default=None, pattern="^(medical|law|general|teacher)$")
+    faculty: Optional[str] = Field(default=None, pattern="^(medical|law|it|engineering|economics|science|humanities|general|pupil|teacher)$")
     university: Optional[str] = Field(default=None, max_length=255)
 
 
