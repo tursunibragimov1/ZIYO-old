@@ -133,6 +133,27 @@ class StudyPack(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
 
 
+class MistakeEntry(Base):
+    """Xatolar daftari: testda noto'g'ri javob berilgan savollar."""
+    __tablename__ = "mistake_entries"
+
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
+    exam_id: Mapped[UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    topic: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    question_text: Mapped[str] = mapped_column(Text, nullable=False)
+    given_answer: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    correct_answer: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
+
+    __table_args__ = (
+        Index("ix_mistakes_user_resolved", "user_id", "resolved"),
+    )
+
+
 class VisualDiagram(Base):
     """Interactive SVG node-graph (anatomy pathways, legal procedures, concept maps)."""
     __tablename__ = "visual_diagrams"
