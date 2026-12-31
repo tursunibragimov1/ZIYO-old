@@ -142,6 +142,12 @@
       law: "#f59e0b",
       general: "#10b981",
       teacher: "#38bdf8",
+      pupil: "#a78bfa",
+      it: "#06b6d4",
+      engineering: "#f97316",
+      economics: "#eab308",
+      science: "#84cc16",
+      humanities: "#ec4899",
     };
     orbTint = map[faculty] || "#14b8a6";
   }
@@ -281,7 +287,7 @@
 
     ctx.fillStyle = "#cbd5e1";
     ctx.font = "20px sans-serif";
-    ctx.fillText(data.shareLink || "t.me/ziyo_plus_bot", 56, 486);
+    ctx.fillText(data.shareLink || "t.me/B1limdonai2_bot", 56, 486);
 
     return canvas.toDataURL("image/png");
   }

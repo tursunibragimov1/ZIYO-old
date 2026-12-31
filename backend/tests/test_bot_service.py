@@ -138,6 +138,24 @@ async def test_referral_reward_after_first_use(telegram_id):
 
 
 @pytest.mark.asyncio
+async def test_referral_existing_user_gets_attributed():
+    """Avval botga kirgan foydalanuvchi keyin referal havola bilan kelsa bog'lanadi."""
+    referrer = await bot_service.ensure_user(555000333, "ref_owner", "Ref Owner")
+    existing_id = 555000444
+    await bot_service.ensure_user(existing_id, "old_user", "Old User")
+    await bot_service.ensure_user(existing_id, "old_user", "Old User", referral_code=referrer.referral_code)
+    before = (await bot_service.get_profile(555000333))["credits"]
+    await bot_service.tutor_ask(existing_id, "Fotosintez nima?")
+    after = (await bot_service.get_profile(555000333))["credits"]
+    assert after > before, "Eski foydalanuvchi uchun ham referal mukofoti berilishi kerak"
+    s = await bot_service.get_referral_stats(555000333)
+    assert s["completed_rewards"] == 1
+    assert s["pending_rewards"] == 0
+    await bot_service.tutor_ask(existing_id, "Yana savol?")
+    assert (await bot_service.get_profile(555000333))["credits"] == after
+
+
+@pytest.mark.asyncio
 async def test_telegram_bot_status_without_token(monkeypatch):
     """Token yo'q bo'lsa bot_status configured=False, start None qaytaradi."""
     from app.services import telegram_bot
@@ -165,14 +183,16 @@ def test_main_keyboard_is_reply_keyboard():
     kb = telegram_bot.main_keyboard()
     assert isinstance(kb, ReplyKeyboardMarkup)
     assert kb.resize_keyboard is True
-    texts = [btn.text for row in kb.keyboard for btn in row]
-    assert texts == [
-        telegram_bot.BTN_SUBJECTS,
-        telegram_bot.BTN_TUTOR,
+    rows = [[btn.text for btn in row] for row in kb.keyboard]
+    flat = [t for row in rows for t in row]
+    assert flat[-4:] == [
+        telegram_bot.BTN_STUDY,
+        telegram_bot.BTN_GAME,
         telegram_bot.BTN_REFERRAL,
         telegram_bot.BTN_PROFILE,
-        telegram_bot.BTN_SETTINGS,
     ]
+    if telegram_bot._webapp_url():
+        assert rows[0][0] == "🚀 Mini App"
     # Ichki bo'lim klaviaturasi faqat 🏠 tugmasidan iborat
     home_texts = [btn.text for row in telegram_bot.home_keyboard().keyboard for btn in row]
     assert home_texts == [telegram_bot.BTN_HOME]
@@ -201,5 +221,5 @@ async def test_on_text_home_button_shows_main_menu(telegram_id):
     await telegram_bot.on_text(update, context)
     assert sent, "xabar yuborilmadi"
     assert sent[-1][1] is not None
-    assert sent[-1][1].keyboard[0][0].text == telegram_bot.BTN_SUBJECTS
+    assert sent[-1][1].keyboard[0][0].text == telegram_bot.BTN_STUDY
     assert "awaiting" not in context.user_data
