@@ -206,97 +206,159 @@ def _wrap(line: str, width: int) -> list[str]:
     return out
 
 
-_SLIDE_PALETTES = {
-    "obsidian": {"bg": (0x0C, 0x13, 0x22), "accent": (0x14, 0xB8, 0xA6), "title": (0xF8, 0xFA, 0xFC), "body": (0xCB, 0xD5, 0xE1), "gold": (0xF5, 0x9E, 0x0B)},
-    "clinical": {"bg": (0xF8, 0xFA, 0xFC), "accent": (0x0D, 0x94, 0x88), "title": (0x0F, 0x17, 0x2A), "body": (0x33, 0x41, 0x55), "gold": (0xE1, 0x1D, 0x48)},
-    "legal": {"bg": (0x11, 0x16, 0x25), "accent": (0xD9, 0x77, 0x06), "title": (0xFB, 0xF8, 0xF1), "body": (0xD6, 0xD3, 0xD1), "gold": (0xF5, 0x9E, 0x0B)},
-    "default": {"bg": (0x0F, 0x17, 0x2A), "accent": (0x14, 0xB8, 0xA6), "title": (0xF8, 0xFA, 0xFC), "body": (0xE2, 0xE8, 0xF0), "gold": (0xF5, 0x9E, 0x0B)},
-}
+def _hex_rgb(value: str, RGBColor):
+    value = (value or "#000000").lstrip("#")
+    if len(value) != 6:
+        value = "000000"
+    return RGBColor(int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16))
 
 
-def build_pptx(title: str, slides: list[dict], ai: AIResult, dest: Path, template: str = "default") -> dict:
+def build_pptx(title: str, slides: list[dict], ai: AIResult, dest: Path, template: str = "default",
+               image_dir: Path | None = None, cover_image: Path | None = None) -> dict:
+    """Build a clean 16:9 presentation using one of the ready-made themes.
+
+    Optional images: ``cover_image`` for the title slide and ``image_dir`` +
+    each slide's 'image' entry for content slides (layout: right | left).
+    """
     info = {"format": "pptx", "fallback": False, "slides_count": len(slides)}
     try:
         from pptx import Presentation as PptxPresentation
         from pptx.dml.color import RGBColor
         from pptx.enum.shapes import MSO_SHAPE
+        from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
         from pptx.util import Inches, Pt
+        from app.services.presentation_templates import get_template
 
-        pal = _SLIDE_PALETTES.get(template, _SLIDE_PALETTES["default"])
+        tpl = get_template(template)
+        C = lambda key: _hex_rgb(tpl.get(key, "#000000"), RGBColor)  # noqa: E731
+        info["template"] = tpl["id"]
+
         prs = PptxPresentation()
         prs.slide_width = Inches(13.333)
         prs.slide_height = Inches(7.5)
         blank = prs.slide_layouts[6]
 
-        def _style_bg(slide):
-            bg = slide.background
-            fill = bg.fill
-            fill.solid()
-            fill.fore_color.rgb = RGBColor(*pal["bg"])
+        def _resolve_img(name: str | None) -> Path | None:
+            if not name or image_dir is None:
+                return None
+            safe = Path(str(name)).name
+            p = Path(image_dir) / safe
+            return p if p.exists() and p.is_file() else None
 
-        # Title slide
+        def _add_pic(slide, path: Path, left: float, top: float, width: float, height: float):
+            """Fit a picture inside a box without stretching it (center crop box)."""
+            try:
+                from PIL import Image as _PILImage
+                with _PILImage.open(path) as im:
+                    iw, ih = im.size
+                scale = min(width / max(iw, 1), height / max(ih, 1))
+                nw, nh = iw * scale, ih * scale
+                pl, pt = left + (width - nw) / 2, top + (height - nh) / 2
+            except Exception:
+                pl, pt, nw, nh = left, top, width, height
+            pic = slide.shapes.add_picture(str(path), Inches(pl), Inches(pt), Inches(nw), Inches(nh))
+            try:
+                pic.line.color.rgb = C("accent")
+                pic.line.width = Pt(1.25)
+            except Exception:
+                pass
+            return pic
+
+        def _bg(slide):
+            slide.background.fill.solid()
+            slide.background.fill.fore_color.rgb = C("bg")
+
+        def _shape(slide, kind, left, top, width, height, color):
+            shp = slide.shapes.add_shape(kind, Inches(left), Inches(top), Inches(width), Inches(height))
+            shp.fill.solid()
+            shp.fill.fore_color.rgb = C(color)
+            shp.line.fill.background()
+            shp.shadow.inherit = False
+            return shp
+
+        def _text(slide, left, top, width, height, text, size, color, bold=False, align=None, spacing=None):
+            box = slide.shapes.add_textbox(Inches(left), Inches(top), Inches(width), Inches(height))
+            tf = box.text_frame
+            tf.word_wrap = True
+            tf.margin_left = 0
+            tf.margin_right = 0
+            tf.margin_top = 0
+            tf.margin_bottom = 0
+            p = tf.paragraphs[0]
+            p.text = text
+            p.font.size = Pt(size)
+            p.font.bold = bold
+            p.font.color.rgb = C(color)
+            if align is not None:
+                p.alignment = align
+            if spacing is not None:
+                p.line_spacing = spacing
+            return box
+
+        # ---------- Cover slide ----------
+        cover_path = Path(cover_image) if (cover_image and Path(cover_image).exists()) else None
         s0 = prs.slides.add_slide(blank)
-        _style_bg(s0)
-        bar = s0.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.8), Inches(1.4), Inches(1.4), Inches(0.08))
-        bar.fill.solid()
-        bar.fill.fore_color.rgb = RGBColor(*pal["accent"])
-        bar.line.fill.background()
+        _bg(s0)
+        if cover_path is not None:
+            _shape(s0, MSO_SHAPE.ROUNDED_RECTANGLE, 7.72, 1.12, 4.95, 5.26, "surface")
+            _add_pic(s0, cover_path, 7.85, 1.25, 4.7, 5.0)
+            title_w = 6.4
+        else:
+            _shape(s0, MSO_SHAPE.OVAL, 9.6, -1.6, 5.6, 5.6, "surface")
+            _shape(s0, MSO_SHAPE.OVAL, 10.9, 4.6, 3.6, 3.6, "accent")
+            title_w = 8.4
+        _shape(s0, MSO_SHAPE.ROUNDED_RECTANGLE, 0.8, 0.85, 2.5, 0.42, "accent")
+        _text(s0, 0.95, 0.93, 2.3, 0.35, "ZIYO+ TAQDIMOT", 10, "bg", bold=True)
+        _shape(s0, MSO_SHAPE.RECTANGLE, 0.8, 2.0, 0.12, 2.2, "accent")
+        _text(s0, 1.15, 1.95, title_w, 2.4, title, 42 if cover_path is None else 36, "title", bold=True, spacing=0.95)
+        _text(s0, 0.85, 5.35, 6.4 if cover_path is not None else 9.0, 0.5, "Tayyorladi: ZIYO+ platformasi  ·  Bilim. Imkoniyat. Kelajak.", 14, "muted")
+        _text(s0, 0.85, 6.55, 6.4 if cover_path is not None else 9.0, 0.4, f"{ai.provider} ({ai.ai_mode})", 11, "muted")
 
-        tb = s0.shapes.add_textbox(Inches(0.8), Inches(1.8), Inches(11.5), Inches(2.8))
-        tf = tb.text_frame
-        tf.word_wrap = True
-        p = tf.paragraphs[0]
-        p.text = title
-        p.font.size = Pt(40)
-        p.font.bold = True
-        p.font.color.rgb = RGBColor(*pal["title"])
-
-        sub = s0.shapes.add_textbox(Inches(0.8), Inches(5.1), Inches(11.0), Inches(1.0))
-        stf = sub.text_frame
-        sp = stf.paragraphs[0]
-        sp.text = f"ZIYO+ Akademik Taqdimot  ·  {ai.provider} ({ai.ai_mode})"
-        sp.font.size = Pt(16)
-        sp.font.color.rgb = RGBColor(*pal["gold"])
-
-        # Content slides
+        # ---------- Content slides ----------
+        total = len(slides)
         for idx, s in enumerate(slides, start=1):
             sl = prs.slides.add_slide(blank)
-            _style_bg(sl)
-            side = sl.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(0.18), Inches(7.5))
-            side.fill.solid()
-            side.fill.fore_color.rgb = RGBColor(*pal["accent"])
-            side.line.fill.background()
+            _bg(sl)
+            _shape(sl, MSO_SHAPE.RECTANGLE, 0, 0, 13.333, 0.14, "accent")
+            _shape(sl, MSO_SHAPE.OVAL, 0.75, 0.62, 0.72, 0.72, "accent")
+            _text(sl, 0.75, 0.72, 0.72, 0.5, f"{idx:02d}", 16, "bg", bold=True, align=PP_ALIGN.CENTER)
+            _text(sl, 1.7, 0.62, 10.0, 1.0, str(s.get("title") or f"Slayd {idx}"), 30, "title", bold=True)
+            _shape(sl, MSO_SHAPE.RECTANGLE, 1.72, 1.55, 1.4, 0.07, "accent2")
+            _shape(sl, MSO_SHAPE.ROUNDED_RECTANGLE, 0.75, 1.95, 11.85, 4.65, "surface")
+            _shape(sl, MSO_SHAPE.RECTANGLE, 0.75, 1.95, 0.1, 4.65, "accent")
 
-            num_box = sl.shapes.add_textbox(Inches(11.8), Inches(0.4), Inches(1.0), Inches(0.5))
-            np = num_box.text_frame.paragraphs[0]
-            np.text = f"{idx:02d}"
-            np.font.size = Pt(18)
-            np.font.bold = True
-            np.font.color.rgb = RGBColor(*pal["gold"])
-
-            t_box = sl.shapes.add_textbox(Inches(0.8), Inches(0.55), Inches(10.8), Inches(1.1))
-            ttf = t_box.text_frame
-            ttf.word_wrap = True
-            tp = ttf.paragraphs[0]
-            tp.text = str(s.get("title") or f"Slayd {idx}")
-            tp.font.size = Pt(28)
-            tp.font.bold = True
-            tp.font.color.rgb = RGBColor(*pal["title"])
-
-            rule = sl.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.8), Inches(1.65), Inches(11.5), Inches(0.03))
-            rule.fill.solid()
-            rule.fill.fore_color.rgb = RGBColor(*pal["accent"])
-            rule.line.fill.background()
-
-            b_box = sl.shapes.add_textbox(Inches(0.9), Inches(2.0), Inches(11.4), Inches(4.9))
+            bullets = [str(b).strip() for b in (s.get("bullets") or []) if str(b).strip()]
+            if not bullets:
+                bullets = ["—"]
+            bullets = bullets[:6]
+            img_path = _resolve_img(s.get("image"))
+            layout = str(s.get("layout") or "right").lower()
+            if img_path is not None:
+                if layout == "left":
+                    _add_pic(sl, img_path, 0.95, 2.12, 5.0, 4.3)
+                    t_left, t_width = 6.3, 5.95
+                else:
+                    _add_pic(sl, img_path, 7.25, 2.12, 5.1, 4.3)
+                    t_left, t_width = 1.15, 5.85
+                b_size = 18 if len(bullets) <= 3 else (16 if len(bullets) <= 4 else 14)
+            else:
+                t_left, t_width = 1.15, 11.1
+                b_size = 22 if len(bullets) <= 3 else (19 if len(bullets) <= 4 else 16)
+            b_box = sl.shapes.add_textbox(Inches(t_left), Inches(2.25), Inches(t_width), Inches(4.05))
             btf = b_box.text_frame
             btf.word_wrap = True
-            for b_idx, bullet in enumerate(s.get("bullets", [])):
+            btf.margin_left = 0
+            btf.margin_right = 0
+            btf.vertical_anchor = MSO_ANCHOR.MIDDLE
+            for b_idx, bullet in enumerate(bullets):
                 bp = btf.paragraphs[0] if b_idx == 0 else btf.add_paragraph()
                 bp.text = f"▸  {bullet}"
-                bp.font.size = Pt(20)
-                bp.font.color.rgb = RGBColor(*pal["body"])
-                bp.space_after = Pt(14)
+                bp.font.size = Pt(b_size)
+                bp.font.color.rgb = C("body")
+                bp.space_after = Pt(12 if len(bullets) <= 4 else 8)
+
+            _text(sl, 0.78, 6.95, 8.8, 0.35, title[:70], 10, "muted")
+            _text(sl, 11.7, 6.95, 0.95, 0.35, f"{idx} / {total}", 10, "muted", align=PP_ALIGN.RIGHT)
 
         prs.save(str(dest))
         return info
